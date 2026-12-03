@@ -521,6 +521,8 @@ blockquote {
   border-left: 4px solid var(--accent);
   border-radius: 0 8px 8px 0;
 }
+/* Inline code on an accent-dim background needs a contrasting fill to stay visible. */
+blockquote code { background: var(--surface); }
 blockquote p { margin: 0; }
 blockquote p + p { margin-top: 0.5rem; }
 
