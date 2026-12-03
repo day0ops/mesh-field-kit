@@ -189,18 +189,40 @@ export function slugify(text) {
     .replace(/ /g, '-');
 }
 
-export function scanHeadings(content) {
+/**
+ * Hands out unique heading anchors the way GitHub does: the first "steps" is `steps`, the next
+ * `steps-1`, then `steps-2`. Share one instance across everything rendered into a single document.
+ */
+export class HeadingSlugger {
+  #seen = new Map();
+
+  slug(text) {
+    const base = slugify(text);
+    const count = this.#seen.get(base) || 0;
+    this.#seen.set(base, count + 1);
+    return count === 0 ? base : `${base}-${count}`;
+  }
+}
+
+/**
+ * Collect the `##`-`####` headings of markdown, in order, with unique anchors. Headings inside
+ * fenced code blocks (shell comments, yaml) are not headings and are skipped.
+ * @param {string} content
+ * @param {HeadingSlugger} [slugger] - pass a shared one when scanning a document in pieces
+ */
+export function scanHeadings(content, slugger = new HeadingSlugger()) {
   const entries = [];
+  let inFence = false;
   for (const line of content.split('\n')) {
-    const h2 = line.match(/^## (.+)$/);
-    const h3 = line.match(/^### (.+)$/);
-    const h4 = line.match(/^#### (.+)$/);
-    if (h2) {
-      entries.push({ level: 2, text: h2[1], anchor: slugify(h2[1]) });
-    } else if (h3) {
-      entries.push({ level: 3, text: h3[1], anchor: slugify(h3[1]) });
-    } else if (h4) {
-      entries.push({ level: 4, text: h4[1], anchor: slugify(h4[1]) });
+    if (/^```/.test(line)) inFence = !inFence;
+    if (inFence) continue;
+    const heading = line.match(/^(#{2,4}) (.+)$/);
+    if (heading) {
+      entries.push({
+        level: heading[1].length,
+        text: heading[2],
+        anchor: slugger.slug(heading[2]),
+      });
     }
   }
   return entries;

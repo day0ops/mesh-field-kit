@@ -58,9 +58,7 @@ export class UseCaseAdapter {
 
     const features = usecase.spec.features || [];
     if (features.length) {
-      lines.push('#### Delete Features');
-      lines.push('');
-      lines.push('Remove in reverse order of creation:');
+      lines.push('Remove the features in reverse order of creation:');
       lines.push('');
       for (const feature of [...features].reverse()) {
         const clusterNames = (feature.clusters || []).map(c => c.name);
@@ -106,7 +104,7 @@ export class UseCaseAdapter {
 
     const apps = usecase.spec.requires?.applications || [];
     if (apps.length) {
-      lines.push('#### Delete Prerequisite Applications');
+      lines.push('Remove the prerequisite applications:');
       lines.push('');
       for (const app of [...apps].reverse()) {
         lines.push(`**${app.name}**`);
@@ -147,9 +145,7 @@ export class UseCaseAdapter {
 
     const apps = usecase.spec.requires?.applications || [];
     if (apps.length) {
-      lines.push('#### Prerequisites');
-      lines.push('');
-      lines.push('Deploy required applications:');
+      lines.push('Deploy the required applications:');
       lines.push('');
       for (const app of apps) {
         const appPath = join(PROJECT_ROOT, 'extras', 'applications', app.name, `${app.name}.yaml`);
@@ -164,7 +160,7 @@ export class UseCaseAdapter {
     }
 
     if (usecase.spec.features?.length) {
-      lines.push('#### Steps');
+      lines.push('Apply the features in order:');
       lines.push('');
       for (const feature of usecase.spec.features) {
         const clusterNames = (feature.clusters || []).map(c => c.name);

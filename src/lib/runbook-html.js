@@ -1,6 +1,6 @@
 // src/lib/runbook-html.js
 import { Marked } from 'marked';
-import { scanHeadings, slugify } from './runbook.js';
+import { HeadingSlugger, scanHeadings, slugify } from './runbook.js';
 import { usecaseTitle } from './runbook-adapters/usecase.js';
 
 const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
@@ -367,6 +367,7 @@ function _labId(headingText, index) {
 
 function _renderChunks(chunks, marked) {
   const entries = [];
+  const slugger = new HeadingSlugger();
 
   const htmlChunks = chunks.map((chunk, idx) => {
     const lines = chunk.split('\n');
@@ -375,9 +376,11 @@ function _renderChunks(chunks, marked) {
     const labId = _labId(title, idx);
 
     entries.push({ level: 2, text: title, anchor: labId });
-    for (const heading of scanHeadings(body)) {
+    const headings = scanHeadings(body, slugger);
+    for (const heading of headings) {
       if (heading.level === 3 || heading.level === 4) entries.push(heading);
     }
+    marked.setAnchors(headings.map(h => h.anchor));
 
     const { replaced, blocks } = _extractMermaidBlocks(body);
     const html = _reinsertMermaidBlocks(marked.parse(replaced), blocks);
@@ -424,18 +427,24 @@ ${diagramHtml}
 </header>`;
 }
 
+// Heading ids come from the same anchors as the nav (see _renderChunks), so repeated heading
+// text still links to the right section. setAnchors() loads them for the next parse() call.
 function _buildMarked() {
-  return new Marked({
+  const anchors = [];
+  const marked = new Marked({
     renderer: {
       heading(token) {
         const html = this.parser.parseInline(token.tokens);
         if (token.depth === 2 || token.depth === 3 || token.depth === 4) {
-          return `<h${token.depth} id="${slugify(token.text)}">${html}</h${token.depth}>\n`;
+          const id = anchors.shift() ?? slugify(token.text);
+          return `<h${token.depth} id="${id}">${html}</h${token.depth}>\n`;
         }
         return `<h${token.depth}>${html}</h${token.depth}>\n`;
       },
     },
   });
+  marked.setAnchors = list => anchors.splice(0, anchors.length, ...list);
+  return marked;
 }
 
 function _extractMermaidBlocks(markdown) {

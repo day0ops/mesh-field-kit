@@ -221,7 +221,7 @@ test('RunbookBuilder.buildHtml() writes a self-contained HTML file', async () =>
   fs.rmSync(selection.outputDir, { recursive: true });
 });
 
-import { scanHeadings, slugify } from '../../src/lib/runbook.js';
+import { scanHeadings, slugify, HeadingSlugger } from '../../src/lib/runbook.js';
 
 test('slugify lowercases, strips punctuation, and dashes spaces', () => {
   expect(slugify('Lab 5 — Cluster Bootstrap')).toBe('lab-5--cluster-bootstrap');
@@ -242,4 +242,20 @@ test('RunbookBuilder replaces the environment own values with reader variables',
     environment: { spec: { acme: { email: 'someone@corp.example' } } },
   });
   expect(builder.selection.environment.spec.acme.email).toBe('${ACME_EMAIL}');
+});
+
+test('scanHeadings gives repeated heading text unique anchors', () => {
+  const entries = scanHeadings('## Lab\n### Steps\n### Steps\n### Steps');
+  expect(entries.map(e => e.anchor)).toEqual(['lab', 'steps', 'steps-1', 'steps-2']);
+});
+
+test('scanHeadings skips headings inside fenced code blocks', () => {
+  const entries = scanHeadings('### Real\n```bash\n## not a heading\n```\n### Next');
+  expect(entries.map(e => e.text)).toEqual(['Real', 'Next']);
+});
+
+test('scanHeadings shares uniqueness across pieces through one slugger', () => {
+  const slugger = new HeadingSlugger();
+  scanHeadings('### Steps', slugger);
+  expect(scanHeadings('### Steps', slugger)[0].anchor).toBe('steps-1');
 });
