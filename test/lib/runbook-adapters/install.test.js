@@ -233,3 +233,13 @@ test('InstallAdapter.generate renders helm values in an expandable heredoc', () 
   expect(md).toContain('-f - <<EOF');
   expect(md).toContain('hub: ${ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio}');
 });
+
+test('InstallAdapter.generate resolves cluster.name templates written with spaces', () => {
+  const selection = structuredClone(singleClusterSelection);
+  selection.profile.spec.mesh.components[1].values = {
+    meshConfig: { trustDomain: '{{ cluster.name }}' },
+  };
+  const md = new InstallAdapter().generate(7, selection);
+  expect(md).toContain('trustDomain: east');
+  expect(md).not.toContain('{{');
+});

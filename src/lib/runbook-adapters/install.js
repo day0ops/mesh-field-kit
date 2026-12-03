@@ -47,7 +47,7 @@ function deepMerge(target, source) {
 }
 
 function resolveTemplates(obj, clusterName) {
-  const resolved = JSON.stringify(obj).replace(/\{\{cluster\.name\}\}/g, clusterName);
+  const resolved = JSON.stringify(obj).replace(/\{\{\s*cluster\.name\s*\}\}/g, clusterName);
   return JSON.parse(resolved);
 }
 
