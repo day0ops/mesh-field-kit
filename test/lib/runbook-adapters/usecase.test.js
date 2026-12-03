@@ -44,3 +44,17 @@ test('UseCaseAdapter.generateCleanupSections emits reverse-order Delete Features
   // authorization-policy (created last) appears before deny-all-policy after reversing
   expect(md.indexOf('authorization-policy')).toBeLessThan(md.indexOf('deny-all-policy'));
 });
+
+test('UseCaseAdapter.envVars lists the env vars the selected features read', () => {
+  const usecase = {
+    metadata: { name: 'vm' },
+    spec: { features: [{ name: 'vm-integration', config: {} }] },
+  };
+  const names = new UseCaseAdapter().envVars({ usecases: [usecase] }).map(v => v.name);
+  expect(names).toEqual(['ISTIO_IMAGE', 'ISTIO_REPO']);
+});
+
+test('UseCaseAdapter.envVars is empty when no feature reads the environment', () => {
+  expect(new UseCaseAdapter().envVars({ usecases: [mockUsecase] })).toEqual([]);
+  expect(new UseCaseAdapter().envVars({})).toEqual([]);
+});

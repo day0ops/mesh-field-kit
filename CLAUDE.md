@@ -41,6 +41,13 @@ bun run src/cli.js check-deps
 export ENTERPRISE_ISTIO_LICENSE=<key>    # Required for install
 export ISTIO_VERSION=1.30.3              # Optional, defaults to profile spec.mesh.istioVersion
 
+# vm-integration feature overrides (optional config.istioImage / config.istioRepo take precedence)
+export ISTIO_IMAGE=                      # Istio image tag of the VM ztunnel, ISTIO_VERSION is used when unset
+export ISTIO_REPO=                       # Istio image repository of the VM ztunnel, defaults to us-docker.pkg.dev/soloio-img/istio
+
+# usecase deploy: set to skip the automatic spec.tests run (the runbook lists each use case's tests under "Test it")
+export DISABLE_TEST=
+
 # ROSA infra profiles (rosa, eks-rosa providers) - also requires the rosa/oc CLIs
 export RHCS_CLIENT_ID=                   # Red Hat Hybrid Cloud Console service account
 export RHCS_CLIENT_SECRET=               # https://console.redhat.com/iam/service-accounts
@@ -104,6 +111,8 @@ Each feature directory contains `index.js` (the Feature subclass) and optionally
 3. Register in `features/index.js` via `FeatureManager.register('<name>', FeatureClass)`.
 
 ### Keep runbooks in sync
+
+The runbook's env var table lists only what adapters declare via `envVars()`, and a use case contributes its features' `Feature.envVars()`. A feature that starts reading a new `process.env` var must override `envVars()` in the same change, and the var must be added to the list above.
 
 Each addon's `runbook.js` sidecar (next to `index.js`) hand-reconstructs its install/cleanup commands rather than executing the real code, so it silently drifts if not updated alongside the addon. When adding or changing an addon or feature's install steps, add/update its `runbook.js`/`buildRunbook()` in the same change.
 

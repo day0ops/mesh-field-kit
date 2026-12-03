@@ -51,6 +51,16 @@ export class Feature {
   }
 
   /**
+   * Env vars this feature reads at deploy time, surfaced in the runbook's env var table.
+   * Subclasses that read process.env override this, resolving config-driven names from the
+   * constructed instance.
+   * @returns {Array<{name: string, required: boolean, description: string}>}
+   */
+  envVars() {
+    return [];
+  }
+
+  /**
    * Deploy the feature
    * Must be implemented by subclasses
    */
@@ -408,6 +418,18 @@ export class FeatureManager {
       spinner.fail(`Failed to clean up feature '${name}'`);
       throw error;
     }
+  }
+
+  /**
+   * Env vars a registered feature reads when deployed with the given config.
+   * @param {string} name - Feature name
+   * @param {Object} [config] - Feature config, as it appears in a use case step
+   * @returns {Array<{name: string, required: boolean, description: string}>} [] if unregistered
+   */
+  static envVars(name, config = {}) {
+    const FeatureClass = this.features.get(name);
+    if (!FeatureClass) return [];
+    return new FeatureClass(name, { ...config, dryRun: true }).envVars();
   }
 
   /**

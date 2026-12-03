@@ -47,3 +47,29 @@ test("ensureNamespace with dataplaneMode 'none' skips labeling and logs accurate
     expect(logs.some(msg => msg.includes('labeled for'))).toBe(false);
   });
 });
+
+test('Feature.envVars defaults to no env vars', () => {
+  expect(new Feature('test-feature', {}).envVars()).toEqual([]);
+});
+
+test('FeatureManager.envVars returns [] for an unregistered feature', async () => {
+  const { FeatureManager } = await import('../../src/lib/feature.js');
+  expect(FeatureManager.envVars('__not-registered__')).toEqual([]);
+});
+
+test('FeatureManager.envVars reads the registered feature with its step config', async () => {
+  const { FeatureManager } = await import('../../src/lib/feature.js');
+  class NeedsKey extends Feature {
+    envVars() {
+      return [{ name: this.config.keyVar, required: true, description: 'key' }];
+    }
+  }
+  FeatureManager.register('__needs-key__', NeedsKey);
+  try {
+    expect(FeatureManager.envVars('__needs-key__', { keyVar: 'MY_KEY' })).toEqual([
+      { name: 'MY_KEY', required: true, description: 'key' },
+    ]);
+  } finally {
+    FeatureManager.features.delete('__needs-key__');
+  }
+});

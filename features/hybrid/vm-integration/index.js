@@ -65,6 +65,26 @@ export class VmIntegrationFeature extends Feature {
     return true;
   }
 
+  envVars() {
+    const vars = [];
+    if (!this.config.istioImage) {
+      vars.push({
+        name: 'ISTIO_IMAGE',
+        required: true,
+        description: "Istio image tag of the VM's ztunnel (ISTIO_VERSION is used when unset)",
+      });
+    }
+    if (!this.config.istioRepo) {
+      vars.push({
+        name: 'ISTIO_REPO',
+        required: false,
+        description:
+          'Istio image repository for the VM ztunnel (default: us-docker.pkg.dev/soloio-img/istio)',
+      });
+    }
+    return vars;
+  }
+
   async deploy() {
     const {
       namespace,

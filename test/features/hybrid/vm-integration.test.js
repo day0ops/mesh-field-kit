@@ -75,3 +75,11 @@ test('validate passes with multiple workloads', () => {
   );
   expect(f.validate()).toBe(true);
 });
+
+test('envVars omits an override that the config already sets', () => {
+  const feature = new VmIntegrationFeature('vm-integration', {
+    istioImage: '1.30.5-solo',
+    istioRepo: 'r',
+  });
+  expect(feature.envVars()).toEqual([]);
+});

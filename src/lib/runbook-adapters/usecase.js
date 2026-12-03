@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { dump as yamlDump } from 'js-yaml';
 import { resolveRunbookTemplates } from './template-vars.js';
 import { manifestBlock } from './manifest.js';
+import { FeatureManager } from '../../../features/index.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -14,8 +15,10 @@ const FEATURE_BUILDERS = {
 };
 
 export class UseCaseAdapter {
-  envVars(_selection) {
-    return [];
+  // Credentials and overrides the selected use cases' features read at deploy time.
+  envVars(selection) {
+    const features = (selection.usecases || []).flatMap(u => u.spec?.features || []);
+    return features.flatMap(f => FeatureManager.envVars(f.name, f.config || {}));
   }
   envExports(_selection) {
     return [];
