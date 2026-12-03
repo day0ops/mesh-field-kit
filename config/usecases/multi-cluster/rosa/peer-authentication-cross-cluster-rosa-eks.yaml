@@ -3,11 +3,8 @@ kind: UseCase
 metadata:
   name: peer-authentication-cross-cluster-rosa-eks
   description: |
-    Enforce STRICT mTLS on the bookinfo namespace on the ROSA cluster only,
-    and verify:
-    - Legitimate cross-cluster mesh traffic from eks-cluster to rosa-cluster
-      still works - authenticated mTLS across the trust domain boundary
-      (each cluster has its own trust domain: "{{cluster.name}}.local").
+    Enforce STRICT mTLS on the bookinfo namespace on the ROSA cluster only, and verify:
+    - Legitimate cross-cluster mesh traffic from eks-cluster to rosa-cluster still works - authenticated mTLS across the trust domain boundary (each cluster has its own trust domain: "{{cluster.name}}.local").
     - A client with no mesh identity on rosa-cluster is rejected by ztunnel.
     No waypoint is required - PeerAuthentication is enforced by ztunnel at L4.
 spec:

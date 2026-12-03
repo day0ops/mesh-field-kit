@@ -3,8 +3,7 @@ kind: UseCase
 metadata:
   name: global-service-discovery-rosa-eks
   description: |
-    Cross-cluster service discovery between a ROSA cluster and an EKS
-    cluster, both running Solo Istio Ambient Enterprise.
+    Cross-cluster service discovery between a ROSA cluster and an EKS cluster, both running Solo Istio Ambient Enterprise.
     - Services labeled solo.io/service-scope=global get a unified mesh.internal hostname
     - Annotate with networking.istio.io/traffic-distribution: Any to distribute across clusters
     - Endpoints from both clusters are merged under the same global hostname
