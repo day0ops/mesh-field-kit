@@ -16,8 +16,13 @@ const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
 
 // Mirrors index.js's helmSetEscape: Helm's --set parser treats an unescaped comma as a
 // key=value separator and a backslash as an escape character, either of which would
-// corrupt a source-range list or credential embedded in a --set value.
-const helmSetEscape = value => String(value).replace(/\\/g, '\\\\').replace(/,/g, '\\,');
+// corrupt a source-range list or credential embedded in a --set value. A ${VAR} reference
+// is escaped at expansion time, since the reader's value can hold commas.
+const helmSetEscape = value =>
+  String(value)
+    .replace(/\\/g, '\\\\')
+    .replace(/,/g, '\\,')
+    .replace(/\$\{(\w+)\}/g, '${$1//,/\\\\,}');
 
 function readConfig(name) {
   return fs.promises.readFile(join(__dir, 'config', name), 'utf8');

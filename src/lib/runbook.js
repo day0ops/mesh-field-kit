@@ -6,6 +6,7 @@ import path from 'path';
 import { load as yamlLoad } from 'js-yaml';
 import { glob } from 'glob';
 import { Prompts } from './prompts.js';
+import { readerEnvironment, readerExportsIn, READER_VARS } from './runbook-adapters/reader-vars.js';
 
 function _choiceName(label) {
   return '  ' + label;
@@ -215,7 +216,9 @@ function _buildToc(content) {
 
 export class RunbookBuilder {
   constructor(selection) {
-    this.selection = selection;
+    // The runbook is shared, so the environment's own values (email, DNS zone, ...) become
+    // reader-supplied variables rather than being baked in.
+    this.selection = { ...selection, environment: readerEnvironment(selection.environment) };
   }
 
   async _assemble() {
@@ -281,7 +284,6 @@ export class RunbookBuilder {
     const header = `# Mesh Demo Runbook\n\nGenerated: ${timestamp}\n\n---\n`;
     // infra generates 3 labs: 0 (prereqs), 1 (auth), 2 (provisioning)
     const labs012 = infraAdapter.generate(0, this.selection);
-    const lab3 = envAdapter.generate(3, this.selection, allEnvVars, allEnvExports);
     const lab4 = diagramAdapter.generate(4, this.selection);
     // Cert/trust bootstrap (cacerts secrets, SPIRE distinct roots) must exist before ANY
     // addon or mesh component installs — mirrors installer.js's real global-then-per-cluster
@@ -319,6 +321,13 @@ export class RunbookBuilder {
     const lab9 = cleanupSections.length
       ? `## Lab 9 — Cleanup\n\n${cleanupSections.join('\n\n---\n\n')}`
       : '';
+
+    // Built last: which reader-supplied variables to list depends on what the other labs use.
+    const readerNames = new Set(READER_VARS.map(v => v.name));
+    const lab3 = envAdapter.generate(3, this.selection, allEnvVars, [
+      ...readerExportsIn([labs012, lab4, lab5, lab6, lab7, lab8, lab9].join('\n')),
+      ...allEnvExports.filter(e => !readerNames.has(e.name)),
+    ]);
 
     const body = [labs012, lab3, lab4, lab5, lab6, lab7, lab8, lab9].filter(Boolean).join('\n\n');
     const toc = _buildToc(body);

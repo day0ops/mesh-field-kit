@@ -543,10 +543,10 @@ export async function cleanup(addonCfg, clusterName) {
       pv: addonCfg.postgres?.persistentVolume || cfg.postgres?.persistentVolume || {},
     }).trimEnd();
   return `\`\`\`bash
-kubectl --context=${ctx} delete -n ${ns} -f - <<'EOF'
+kubectl --context=${ctx} delete -n ${ns} -f - <<EOF
 ${fill(keycloakRaw)}
 EOF
-kubectl --context=${ctx} delete -n ${ns} -f - <<'EOF'
+kubectl --context=${ctx} delete -n ${ns} -f - <<EOF
 ${fill(postgresRaw)}
 EOF
 kubectl --context=${ctx} delete namespace ${ns}

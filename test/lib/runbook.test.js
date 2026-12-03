@@ -236,3 +236,10 @@ test('scanHeadings extracts h2/h3/h4 with levels and anchors', () => {
     { level: 4, text: 'Deep', anchor: 'deep' },
   ]);
 });
+
+test('RunbookBuilder replaces the environment own values with reader variables', () => {
+  const builder = new RunbookBuilder({
+    environment: { spec: { acme: { email: 'someone@corp.example' } } },
+  });
+  expect(builder.selection.environment.spec.acme.email).toBe('${ACME_EMAIL}');
+});

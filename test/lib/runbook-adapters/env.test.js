@@ -84,3 +84,22 @@ test('EnvAdapter export block does not duplicate a var that also has a computed 
   const md = new EnvAdapter().generate(1, mockSelection, vars, mockExports);
   expect(md.match(/export AWS_REGION=/g)).toHaveLength(1);
 });
+
+test('EnvAdapter export block separates reader-supplied values from computed ones', () => {
+  const exports = [
+    {
+      name: 'ACME_EMAIL',
+      value: '<your-email@example.com>',
+      comment: 'ACME email',
+      required: true,
+    },
+    ...mockExports,
+  ];
+  const md = new EnvAdapter().generate(1, mockSelection, [], exports);
+  const block = md.split('<summary>')[1];
+  expect(block).toContain(
+    '# Replace these with your own values\n# ACME email\nexport ACME_EMAIL="<your-email@example.com>"'
+  );
+  expect(block.indexOf('ACME_EMAIL')).toBeLessThan(block.indexOf('AWS_REGION'));
+  expect(md).toContain('| `ACME_EMAIL` | `<your-email@example.com>` | ACME email | Yes |');
+});

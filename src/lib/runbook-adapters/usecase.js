@@ -4,6 +4,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { dump as yamlDump } from 'js-yaml';
 import { resolveRunbookTemplates } from './template-vars.js';
+import { manifestBlock } from './manifest.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -110,16 +111,11 @@ export class UseCaseAdapter {
         const appPath = join(PROJECT_ROOT, 'extras', 'applications', app.name, `${app.name}.yaml`);
         let appYaml;
         try {
-          appYaml = readFileSync(appPath, 'utf8').trim();
+          appYaml = _resolveEnvTemplates(readFileSync(appPath, 'utf8').trim(), options.env);
         } catch {
           appYaml = `# ${app.name} manifest not found at ${appPath}`;
         }
-        lines.push('```bash');
-        lines.push(`kubectl delete --ignore-not-found=true -f - <<'EOF'`);
-        lines.push(appYaml);
-        lines.push('EOF');
-        lines.push('```');
-        lines.push('');
+        lines.push(...manifestBlock(appYaml, { verb: 'delete' }));
       }
     }
 
@@ -156,16 +152,11 @@ export class UseCaseAdapter {
         const appPath = join(PROJECT_ROOT, 'extras', 'applications', app.name, `${app.name}.yaml`);
         let appYaml;
         try {
-          appYaml = readFileSync(appPath, 'utf8').trim();
+          appYaml = _resolveEnvTemplates(readFileSync(appPath, 'utf8').trim(), options.env);
         } catch {
           appYaml = `# ${app.name} manifest not found at ${appPath}`;
         }
-        lines.push('```bash');
-        lines.push(`kubectl apply -f - <<'EOF'`);
-        lines.push(appYaml);
-        lines.push('EOF');
-        lines.push('```');
-        lines.push('');
+        lines.push(...manifestBlock(appYaml));
       }
     }
 
@@ -193,14 +184,8 @@ export class UseCaseAdapter {
           for (const clusterName of targets) {
             const ctxFlag = clusterName ? `--context $${clusterName.toUpperCase()}_CONTEXT ` : '';
             if (clusterName) lines.push(`Apply on **${clusterName}** cluster:`);
-            lines.push('```bash');
-            lines.push(`kubectl apply ${ctxFlag}-f - <<'EOF'`);
-            for (const resource of resources) {
-              lines.push(yamlDump(resource, { lineWidth: -1, indent: 2 }).trimEnd());
-            }
-            lines.push('EOF');
-            lines.push('```');
-            lines.push('');
+            const docs = resources.map(r => yamlDump(r, { lineWidth: -1, indent: 2 }).trimEnd());
+            lines.push(...manifestBlock(docs.join('\n---\n'), { contextFlag: ctxFlag.trim() }));
           }
         } else if (feature.config && Object.keys(feature.config).length > 0) {
           lines.push('```yaml');

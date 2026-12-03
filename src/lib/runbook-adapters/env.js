@@ -23,7 +23,7 @@ export class EnvAdapter {
           name: e.name,
           value: e.value,
           description: e.comment || '',
-          required: false,
+          required: e.required === true,
         })),
     ];
 
@@ -102,12 +102,13 @@ function _exportBlock(vars, exports) {
       ['# Optional credentials', ...optional.map(v => `# export ${v.name}=""`)].join('\n')
     );
   }
-  if (exports.length > 0) {
-    sections.push(
-      exports
-        .map(e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`)
-        .join('\n')
-    );
+  const supplied = exports.filter(e => e.required);
+  const computed = exports.filter(e => !e.required);
+  const exportLines = list =>
+    list.map(e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`).join('\n');
+  if (supplied.length > 0) {
+    sections.push(`# Replace these with your own values\n${exportLines(supplied)}`);
   }
+  if (computed.length > 0) sections.push(exportLines(computed));
   return sections.join('\n\n');
 }
