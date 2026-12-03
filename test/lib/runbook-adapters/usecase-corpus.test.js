@@ -48,6 +48,13 @@ for (const profileName of [
     expect(bad).toEqual([]);
   });
 
+  test(`${profileName}: every use case with tests has a Test it section`, async () => {
+    const { md, usecases } = await render(profileName);
+    const withTests = usecases.filter(u => u.spec.tests?.some(t => t.steps?.length));
+    expect(withTests.length).toBeGreaterThan(5);
+    expect(md.match(/^\*\*Test it\*\*$/gm)).toHaveLength(withTests.length);
+  });
+
   test(`${profileName}: every manifest heredoc expands to valid YAML`, async () => {
     const { md } = await render(profileName);
     const failures = [];

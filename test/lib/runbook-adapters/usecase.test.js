@@ -99,6 +99,24 @@ test('generate shows feature notes as a note', async () => {
   expect(md).toContain('> **Note:** Run with `--flag` first');
 });
 
+test('generate ends a use case with its tests', async () => {
+  const tested = {
+    ...singleCluster,
+    usecases: [
+      {
+        ...mockUsecase,
+        spec: {
+          features: [denyAll],
+          tests: [{ name: 'blocked', steps: [{ action: 'exec', command: 'echo hi' }] }],
+        },
+      },
+    ],
+  };
+  const md = await new UseCaseAdapter().generate(8, tested);
+  expect(md.indexOf('deny-all-policy')).toBeLessThan(md.indexOf('**Test it**'));
+  expect(md).toContain('**Blocked**');
+});
+
 test('generate points a single-cluster profile at its context once, up front', async () => {
   const md = await new UseCaseAdapter().generate(8, singleCluster);
   expect(md).toContain('kubectl config use-context "$DEMO_CONTEXT"');

@@ -3,6 +3,7 @@ import { FeatureManager } from '../../../features/index.js';
 import { codifyProse } from './codify.js';
 import { heredocBody } from './manifest.js';
 import { planDeploy, planCleanup } from './usecase-plan.js';
+import { renderTests } from './usecase-test-steps.js';
 import { contextVar } from './context-var.js';
 
 export class UseCaseAdapter {
@@ -127,6 +128,8 @@ export class UseCaseAdapter {
         lines.push(..._renderSteps(steps, clusters, 'No commands to run.'));
       }
     }
+
+    lines.push(...renderTests(usecase, selection));
 
     return lines.join('\n').trimEnd();
   }
