@@ -137,20 +137,7 @@ export class UseCaseTestRunner {
           const context = await this.resolveClusterContext(step, test, spec);
 
           if (!cachedGwAddress && step.autoDetectGwAddress !== false) {
-            const ingressHttpRoute = spec.features?.find(f => f.name === 'ingress-httproute');
-            const namespace =
-              step.namespace ||
-              step.gatewayNamespace ||
-              ingressHttpRoute?.config?.gatewayNamespace ||
-              spec.features?.find(f => f.name === 'ingress-gateway')?.config?.gateway?.namespace ||
-              spec.features?.find(f => f.name === 'gateway')?.config?.namespace ||
-              spec.features?.[0]?.config?.namespace ||
-              'default';
-            const gwName =
-              step.gatewayName ||
-              ingressHttpRoute?.config?.gatewayName ||
-              spec.features?.find(f => f.name === 'gateway')?.config?.gatewayName ||
-              null;
+            const { namespace, gatewayName: gwName } = this.gatewayTarget(step, spec);
             spinner.setText(`Detecting gateway address (namespace: ${namespace})...`);
             cachedGwAddress = await this.detectGatewayAddress(namespace, gwName, context, 120);
             if (!cachedGwAddress) {
@@ -489,34 +476,56 @@ export class UseCaseTestRunner {
   }
 
   /**
+   * The Gateway a send-request step talks to: its namespace and, when known, its name. Taken from
+   * the step, else from the use case's gateway-related features.
+   */
+  static gatewayTarget(step, spec) {
+    const ingressHttpRoute = spec.features?.find(f => f.name === 'ingress-httproute');
+    const namespace =
+      step.namespace ||
+      step.gatewayNamespace ||
+      ingressHttpRoute?.config?.gatewayNamespace ||
+      spec.features?.find(f => f.name === 'ingress-gateway')?.config?.gateway?.namespace ||
+      spec.features?.find(f => f.name === 'gateway')?.config?.namespace ||
+      spec.features?.[0]?.config?.namespace ||
+      'default';
+    const gatewayName =
+      step.gatewayName ||
+      ingressHttpRoute?.config?.gatewayName ||
+      spec.features?.find(f => f.name === 'gateway')?.config?.gatewayName ||
+      null;
+    return { namespace, gatewayName };
+  }
+
+  /**
+   * The commands that read a Gateway's external address, tried in order: the address the Gateway
+   * reports, then its Service's load balancer.
+   */
+  static gatewayAddressCommands(namespace, gatewayName, context = null) {
+    const contextFlag = context ? `--context=${context}` : '';
+    return [
+      `kubectl ${contextFlag} get gateway -n ${namespace} -o jsonpath='{.items[0].status.addresses[0].value}'`,
+      `kubectl ${contextFlag} get svc -n ${namespace} -l gateway.networking.k8s.io/gateway-name=${gatewayName || ''} -o jsonpath='{.items[0].status.loadBalancer.ingress[0].ip}{.items[0].status.loadBalancer.ingress[0].hostname}'`,
+    ];
+  }
+
+  /**
    * Detect the external address of a Gateway resource.
    * Polls until an IP or hostname appears (up to timeoutSeconds).
    */
   static async detectGatewayAddress(namespace, gatewayName, context = null, timeoutSeconds = 120) {
-    const contextFlag = context ? `--context=${context}` : '';
+    const [fromGateway, fromService] = this.gatewayAddressCommands(namespace, gatewayName, context);
     const start = Date.now();
 
     while (Date.now() - start < timeoutSeconds * 1000) {
-      try {
-        const result = await CommandRunner.exec(
-          `kubectl ${contextFlag} get gateway -n ${namespace} -o jsonpath='{.items[0].status.addresses[0].value}'`,
-          { ignoreError: true }
-        );
-        const addr = (result.stdout || '').replace(/'/g, '').trim();
-        if (addr && addr !== 'null') return addr;
-      } catch {
-        /* retry */
-      }
-
-      try {
-        const result = await CommandRunner.exec(
-          `kubectl ${contextFlag} get svc -n ${namespace} -l gateway.networking.k8s.io/gateway-name=${gatewayName || ''} -o jsonpath='{.items[0].status.loadBalancer.ingress[0].ip}{.items[0].status.loadBalancer.ingress[0].hostname}'`,
-          { ignoreError: true }
-        );
-        const addr = (result.stdout || '').replace(/'/g, '').trim();
-        if (addr && addr !== 'null') return addr;
-      } catch {
-        /* retry */
+      for (const command of [fromGateway, fromService]) {
+        try {
+          const result = await CommandRunner.exec(command, { ignoreError: true });
+          const addr = (result.stdout || '').replace(/'/g, '').trim();
+          if (addr && addr !== 'null') return addr;
+        } catch {
+          /* retry */
+        }
       }
 
       await new Promise(r => setTimeout(r, 5000));
