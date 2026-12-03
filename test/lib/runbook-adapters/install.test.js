@@ -195,3 +195,41 @@ test('InstallAdapter envExports returns empty array', () => {
   const adapter = new InstallAdapter();
   expect(adapter.envExports(singleClusterSelection)).toEqual([]);
 });
+
+const unpinnedSelection = {
+  ...singleClusterSelection,
+  profile: {
+    ...singleClusterSelection.profile,
+    spec: {
+      mesh: {
+        istioVersion: '1.30.5',
+        profile: 'ambient',
+        components: [{ name: 'base' }, { name: 'istiod' }],
+      },
+    },
+  },
+};
+
+test('InstallAdapter.envVars is empty when the profile pins every install setting', () => {
+  const pinned = structuredClone(singleClusterSelection);
+  pinned.profile.spec.mesh.gatewayApiVersion = 'v1.4.0';
+  expect(new InstallAdapter().envVars(pinned)).toEqual([]);
+});
+
+test('InstallAdapter.envVars lists the overrides a profile leaves unset', () => {
+  const names = new InstallAdapter().envVars(unpinnedSelection).map(v => v.name);
+  expect(names).toEqual(['ISTIO_IMAGE', 'ISTIO_REPO', 'HELM_ISTIO_REPO', 'GATEWAY_API_VERSION']);
+});
+
+test('InstallAdapter.generate falls back to the env override for unset image settings', () => {
+  const md = new InstallAdapter().generate(7, unpinnedSelection);
+  expect(md).toContain('oci://${HELM_ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio-helm}/base');
+  expect(md).toContain('--version ${ISTIO_IMAGE:-1.30.5-solo}');
+  expect(md).toContain('releases/download/${GATEWAY_API_VERSION:-v1.5.0}/standard-install.yaml');
+});
+
+test('InstallAdapter.generate renders helm values in an expandable heredoc', () => {
+  const md = new InstallAdapter().generate(7, unpinnedSelection);
+  expect(md).toContain('-f - <<EOF');
+  expect(md).toContain('hub: ${ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio}');
+});

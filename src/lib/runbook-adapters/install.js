@@ -1,6 +1,7 @@
 // src/lib/runbook-adapters/install.js
 import { dump as yamlDump } from 'js-yaml';
 import { ConfigResolver } from '../config-resolver.js';
+import { heredocBody } from './manifest.js';
 
 // Mirrors installer.js constants
 const CHART_MAP = {
@@ -92,9 +93,59 @@ function buildBaseValues(componentName, { istioRepo, istioTag, meshProfile, ns }
   }
 }
 
+// Mirrors installer.js resolveConfig(): the profile wins, then an env override, then a default.
+// A profile that omits a field falls back to the shell variable so the reader can supply it,
+// and envVars() lists only the variables the generated commands actually reference.
+const ENV_OVERRIDES = [
+  {
+    name: 'ISTIO_VERSION',
+    required: true,
+    description: 'Solo Istio version to install',
+    applies: mesh => !mesh.istioVersion,
+  },
+  {
+    name: 'ISTIO_IMAGE',
+    required: false,
+    description: 'Istio image tag (default: the Istio version with a -solo suffix)',
+    applies: mesh => !mesh.image?.tag,
+  },
+  {
+    name: 'ISTIO_REPO',
+    required: false,
+    description: 'Istio image repository (default: us-docker.pkg.dev/soloio-img/istio)',
+    applies: mesh => !mesh.image?.istioRepo,
+  },
+  {
+    name: 'HELM_ISTIO_REPO',
+    required: false,
+    description: 'Istio Helm chart repository (default: us-docker.pkg.dev/soloio-img/istio-helm)',
+    applies: mesh => !mesh.image?.helmIstioRepo,
+  },
+  {
+    name: 'GATEWAY_API_VERSION',
+    required: false,
+    description: 'Gateway API release to install (default: v1.5.0)',
+    applies: mesh => !mesh.gatewayApiVersion,
+  },
+];
+
+export function meshSettings(mesh) {
+  const istioVersion = mesh.istioVersion || '${ISTIO_VERSION}';
+  const derivedTag = istioVersion.endsWith('-solo') ? istioVersion : `${istioVersion}-solo`;
+  return {
+    istioVersion,
+    istioRepo: mesh.image?.istioRepo || '${ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio}',
+    helmIstioRepo:
+      mesh.image?.helmIstioRepo || '${HELM_ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio-helm}',
+    istioTag: mesh.image?.tag || `\${ISTIO_IMAGE:-${derivedTag}}`,
+    gatewayApiVersion: mesh.gatewayApiVersion || '${GATEWAY_API_VERSION:-v1.5.0}',
+  };
+}
+
 export class InstallAdapter {
-  envVars(_selection) {
-    return [];
+  envVars(selection) {
+    const mesh = selection?.profile?.spec?.mesh || {};
+    return ENV_OVERRIDES.filter(v => v.applies(mesh)).map(({ applies: _applies, ...v }) => v);
   }
   envExports(_selection) {
     return [];
@@ -135,11 +186,8 @@ ${sections.join('\n\n')}`;
     const isMultiCluster = clusters.length > 1;
 
     const ns = 'istio-system';
-    const istioRepo = mesh.image?.istioRepo || 'us-docker.pkg.dev/soloio-img/istio';
-    const helmIstioRepo = mesh.image?.helmIstioRepo || 'us-docker.pkg.dev/soloio-img/istio-helm';
-    const istioVersion = mesh.istioVersion || '';
-    const istioTag = mesh.image?.tag || (istioVersion ? `${istioVersion}-solo` : '');
-    const gatewayApiVersion = mesh.gatewayApiVersion || 'v1.5.0';
+    const { istioRepo, helmIstioRepo, istioVersion, istioTag, gatewayApiVersion } =
+      meshSettings(mesh);
     const meshProfile = mesh.profile || 'ambient';
     const peeringMethod = mesh.peering || 'helm';
 
@@ -346,8 +394,8 @@ helm upgrade --install ${release} oci://${helmIstioRepo}/${chart} \\
   --version ${istioTag} \\
 ${licenseFlag}  --wait \\
   --timeout 10m \\
-  -f - <<'EOF'
-${valuesYaml}
+  -f - <<EOF
+${heredocBody(valuesYaml)}
 EOF`;
     });
 
@@ -398,8 +446,8 @@ helm upgrade --install peering-remote oci://${helmIstioRepo}/peering \\
   --create-namespace \\
   --version ${istioTag} \\
   --wait \\
-  -f - <<'EOF'
-${valuesYaml}
+  -f - <<EOF
+${heredocBody(valuesYaml)}
 EOF`;
         })
         .join('\n\n');

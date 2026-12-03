@@ -40,10 +40,12 @@ bun run src/cli.js check-deps
 ```bash
 export ENTERPRISE_ISTIO_LICENSE=<key>    # Required for install
 export ISTIO_VERSION=1.30.3              # Optional, defaults to profile spec.mesh.istioVersion
+export ISTIO_IMAGE=                      # Optional, Istio image tag (default is the Istio version with a -solo suffix); the profile's spec.mesh.image.tag wins
+export ISTIO_REPO=                       # Optional, Istio image repository; the profile's spec.mesh.image.istioRepo wins
+export HELM_ISTIO_REPO=                  # Optional, Istio Helm chart repository; the profile's spec.mesh.image.helmIstioRepo wins
+export GATEWAY_API_VERSION=              # Optional, Gateway API release; the profile's spec.mesh.gatewayApiVersion wins
 
-# vm-integration feature overrides (optional config.istioImage / config.istioRepo take precedence)
-export ISTIO_IMAGE=                      # Istio image tag of the VM ztunnel, ISTIO_VERSION is used when unset
-export ISTIO_REPO=                       # Istio image repository of the VM ztunnel, defaults to us-docker.pkg.dev/soloio-img/istio
+# vm-integration feature: ISTIO_IMAGE (or ISTIO_VERSION) and ISTIO_REPO above apply to the VM ztunnel unless config.istioImage / config.istioRepo is set
 
 # usecase deploy: set to skip the automatic spec.tests run (the runbook lists each use case's tests under "Test it")
 export DISABLE_TEST=

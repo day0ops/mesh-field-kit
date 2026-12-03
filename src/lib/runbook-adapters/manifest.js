@@ -4,8 +4,8 @@
 const ENV_PLACEHOLDER = /(['"]?)<set ([A-Z][A-Z0-9_]*)>\1/g;
 
 // References the runbook itself writes for the reader's shell to fill in: `${NAME}` (with an
-// optional `//pattern/replacement` expansion) and a cluster's `$<NAME>_CONTEXT`.
-const SHELL_REF = /\$\{[A-Z][A-Z0-9_]*(?:\/\/[^}]*)?\}|\$[A-Z][A-Z0-9_]*_CONTEXT\b/g;
+// optional `//pattern/replacement` or `:-default` expansion) and a cluster's `$<NAME>_CONTEXT`.
+const SHELL_REF = /\$\{[A-Z][A-Z0-9_]*(?:(?:\/\/|:-)[^}]*)?\}|\$[A-Z][A-Z0-9_]*_CONTEXT\b/g;
 
 /**
  * Escape manifest text for an unquoted heredoc: the shell expands only the references the
