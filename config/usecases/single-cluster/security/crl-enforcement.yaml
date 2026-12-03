@@ -8,7 +8,8 @@ spec:
   features:
     - name: crl-enforcement
       description: Issue, revoke, and verify test certificates against the mesh's CA, then install the resulting CRL onto the live cacerts secret
-      config: {}
+      config:
+        namespace: istio-system
 
   tests:
     - name: crl-installed-on-cacerts
