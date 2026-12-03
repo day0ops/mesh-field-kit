@@ -35,6 +35,18 @@ export class GlooMigrateCheckFeature extends Feature {
     return args.join(' ');
   }
 
+  // The CLI resolves or downloads the binary into its own work dir; a reader installs it once.
+  async runbookDeploy() {
+    if (this.kubeContext) {
+      await CommandRunner.exec(`kubectl config use-context ${this.kubeContext}`);
+    }
+    await CommandRunner.exec('export PATH="$HOME/.gloo/bin:$PATH"');
+    await CommandRunner.exec(
+      'command -v gloo >/dev/null || curl -fsSL https://storage.googleapis.com/gloo-cli/install.sh | sh -'
+    );
+    await CommandRunner.exec(this.buildCommand('gloo'));
+  }
+
   async deploy() {
     if (this.kubeContext) {
       await CommandRunner.exec(`kubectl config use-context ${this.kubeContext}`, {

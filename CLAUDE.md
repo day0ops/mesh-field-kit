@@ -116,6 +116,8 @@ Each feature directory contains `index.js` (the Feature subclass) and optionally
 
 The runbook's env var table lists only what adapters declare via `envVars()`, and a use case contributes its features' `Feature.envVars()`. A feature that starts reading a new `process.env` var must override `envVars()` in the same change, and the var must be added to the list above.
 
+A use case's runbook steps are not hand-written: `FeatureManager.plan()` replays a feature's `deploy()` or `cleanup()` with every `CommandRunner` call recorded instead of run, so the steps cannot drift from the code. A feature whose `deploy()` does work a recording cannot capture (local files, ssh, polling loops, decisions based on command output) must override `runbookDeploy()` / `runbookCleanup()` or branch on `this.dryRun`, and record the equivalent commands.
+
 Each addon's `runbook.js` sidecar (next to `index.js`) hand-reconstructs its install/cleanup commands rather than executing the real code, so it silently drifts if not updated alongside the addon. When adding or changing an addon or feature's install steps, add/update its `runbook.js`/`buildRunbook()` in the same change.
 
 ### Adding a new use case

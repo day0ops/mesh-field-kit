@@ -85,6 +85,68 @@ export class VmIntegrationFeature extends Feature {
     return vars;
   }
 
+  async runbookDeploy() {
+    const {
+      namespace,
+      vmIp,
+      meshAddress = vmIp,
+      sshKeyPath,
+      sshUser = 'ec2-user',
+      context = null,
+      istioImage = '${ISTIO_IMAGE:-$ISTIO_VERSION}',
+      istioRepo = '${ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio}',
+      installDemoApp = true,
+      workloads,
+    } = this.config;
+    const contextFlag = context ? `--context=${context}` : '';
+    const SSH_OPTS = '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null';
+    const ssh = cmd => `ssh -i "${sshKeyPath}" ${SSH_OPTS} ${sshUser}@"${vmIp}" '${cmd}'`;
+
+    await this.ensureNamespace(namespace, context);
+    await CommandRunner.exec('VM_TOKEN_DIR=$(mktemp -d)');
+    await CommandRunner.exec(`VM_HOSTNAME=$(${ssh('hostname')})`);
+    // The first workload registers the VM itself (--external) and prints the bootstrap token.
+    for (const [i, workload] of workloads.entries()) {
+      const external = i === 0 ? ' --external --hostname "$VM_HOSTNAME"' : '';
+      const capture = i === 0 ? 'BOOTSTRAP_TOKEN=$(' : '';
+      const close = i === 0 ? ` | sed -n 's/^BOOTSTRAP_TOKEN=//p')` : '';
+      await CommandRunner.exec(
+        `${capture}istioctl vm add-workload ${workload.name} --address "${meshAddress}" --namespace ${namespace} --ports ${workload.ports.join('/')} --output-dir "$VM_TOKEN_DIR"${external} ${contextFlag}${close}`
+      );
+    }
+    for (const workload of workloads) {
+      const remoteDir = `/etc/ztunnel/tokens/${namespace}/${workload.name}`;
+      await CommandRunner.exec(
+        `${ssh(`sudo mkdir -p ${remoteDir}`)} && ` +
+          `scp -i "${sshKeyPath}" ${SSH_OPTS} "$VM_TOKEN_DIR/${workload.name}.token" ${sshUser}@"${vmIp}":/tmp/${workload.name}.token && ` +
+          `${ssh(`sudo mv /tmp/${workload.name}.token ${remoteDir}/token && sudo chmod 644 ${remoteDir}/token`)}`
+      );
+    }
+    await CommandRunner.exec(
+      ssh(
+        'command -v docker || (sudo amazon-linux-extras install docker -y && sudo systemctl enable --now docker)'
+      )
+    );
+    // Double-quoted so the local shell expands $BOOTSTRAP_TOKEN into the remote command.
+    await CommandRunner.exec(
+      `ssh -i "${sshKeyPath}" ${SSH_OPTS} ${sshUser}@"${vmIp}" "sudo docker rm -f ztunnel; ` +
+        `sudo docker run -d --name ztunnel --network host -e BOOTSTRAP_TOKEN='$BOOTSTRAP_TOKEN' ` +
+        `-v /etc/ztunnel:/etc/ztunnel:ro ${istioRepo}/ztunnel:${istioImage}"`
+    );
+    if (installDemoApp) {
+      const ports = new Set(
+        workloads.flatMap(w => w.ports.map(spec => spec.split(':')[2] || spec.split(':')[1]))
+      );
+      for (const port of ports) {
+        await CommandRunner.exec(
+          ssh(
+            `nohup python3 -m http.server ${port} --bind 127.0.0.1 > /tmp/mesh-demo-${port}.log 2>&1 &`
+          )
+        );
+      }
+    }
+  }
+
   async deploy() {
     const {
       namespace,
