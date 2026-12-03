@@ -14,6 +14,51 @@ const shellVar = v =>
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '_');
 
+// Keycloak's real install renders config/*.yaml via templateVars() (addons/keycloak/index.js).
+// Credentials render as the operator-facing shell variables (not literal values) so the runbook
+// never prints a real secret and mirrors what the deploy reads from the environment.
+function fillTemplates(
+  raw,
+  { ns, hostname, tlsSecretName, keycloakVersion, postgresVersion, image, pv }
+) {
+  return (
+    raw
+      .replaceAll("'{{NAMESPACE}}'", ns)
+      .replaceAll('"{{NAMESPACE}}"', ns)
+      .replaceAll('{{NAMESPACE}}', ns)
+      .replaceAll("'{{HOSTNAME}}'", hostname)
+      .replaceAll('"{{HOSTNAME}}"', hostname)
+      .replaceAll('{{HOSTNAME}}', hostname)
+      .replaceAll("'{{TLS_SECRET_NAME}}'", tlsSecretName)
+      .replaceAll('"{{TLS_SECRET_NAME}}"', tlsSecretName)
+      .replaceAll('{{TLS_SECRET_NAME}}', tlsSecretName)
+      .replaceAll("'{{POSTGRES_VERSION}}'", postgresVersion)
+      .replaceAll('"{{POSTGRES_VERSION}}"', postgresVersion)
+      .replaceAll('{{POSTGRES_VERSION}}', postgresVersion)
+      .replaceAll("'{{KEYCLOAK_VERSION}}'", keycloakVersion)
+      .replaceAll('"{{KEYCLOAK_VERSION}}"', keycloakVersion)
+      .replaceAll('{{KEYCLOAK_VERSION}}', keycloakVersion)
+      .replaceAll("'{{KEYCLOAK_IMAGE}}'", image)
+      .replaceAll("'{{POSTGRES_PVC_SIZE}}'", pv.size || '5Gi')
+      // An empty storage class means "cluster default": the real install drops the field.
+      .replace(/^ *storageClassName: '\{\{STORAGE_CLASS_NAME\}\}'\n/m, () =>
+        pv.storageClass ? `  storageClassName: ${pv.storageClass}\n` : ''
+      )
+      .replaceAll('{{ADMIN_USERNAME}}', '$KEYCLOAK_ADMIN_USERNAME')
+      .replaceAll('{{ADMIN_PASSWORD}}', '$KEYCLOAK_ADMIN_PASSWORD')
+      .replaceAll('{{POSTGRES_USER}}', '$KEYCLOAK_POSTGRES_USER')
+      .replaceAll('{{POSTGRES_PASSWORD}}', '$KEYCLOAK_POSTGRES_PASSWORD')
+  );
+}
+
+// Mirrors KeycloakAddon's constructor: a bare repo gets the version appended, a full repo:tag
+// reference is used as is (a registry:port prefix is not a tag).
+function keycloakImage(addonCfg, version) {
+  const image = addonCfg.keycloakImage || addonCfg.config?.keycloakImage;
+  if (!image) return `quay.io/keycloak/keycloak:${version}`;
+  return /:[^/]+$/.test(image) ? image : `${image}:${version}`;
+}
+
 export function envVarsFor(addonCfg, _clusterName) {
   const vars = [
     {
@@ -135,30 +180,16 @@ export async function generate(_subIndex, addonCfg, clusterName, profile, env) {
   const postgresVersion =
     addonCfg.postgresVersion || cfg.postgresVersion || DEFAULT_POSTGRES_VERSION;
 
-  // Substitute template vars in embedded YAML files. Credentials render as the
-  // operator-facing shell variables (not literal values) so the runbook never
-  // prints a real secret and mirrors what the deploy reads from the environment.
-  const fillYaml = s =>
-    s
-      .replaceAll("'{{NAMESPACE}}'", ns)
-      .replaceAll('"{{NAMESPACE}}"', ns)
-      .replaceAll('{{NAMESPACE}}', ns)
-      .replaceAll("'{{HOSTNAME}}'", hostname)
-      .replaceAll('"{{HOSTNAME}}"', hostname)
-      .replaceAll('{{HOSTNAME}}', hostname)
-      .replaceAll("'{{TLS_SECRET_NAME}}'", tlsSecretName)
-      .replaceAll('"{{TLS_SECRET_NAME}}"', tlsSecretName)
-      .replaceAll('{{TLS_SECRET_NAME}}', tlsSecretName)
-      .replaceAll("'{{POSTGRES_VERSION}}'", postgresVersion)
-      .replaceAll('"{{POSTGRES_VERSION}}"', postgresVersion)
-      .replaceAll('{{POSTGRES_VERSION}}', postgresVersion)
-      .replaceAll("'{{KEYCLOAK_VERSION}}'", keycloakVersion)
-      .replaceAll('"{{KEYCLOAK_VERSION}}"', keycloakVersion)
-      .replaceAll('{{KEYCLOAK_VERSION}}', keycloakVersion)
-      .replaceAll('{{ADMIN_USERNAME}}', '$KEYCLOAK_ADMIN_USERNAME')
-      .replaceAll('{{ADMIN_PASSWORD}}', '$KEYCLOAK_ADMIN_PASSWORD')
-      .replaceAll('{{POSTGRES_USER}}', '$KEYCLOAK_POSTGRES_USER')
-      .replaceAll('{{POSTGRES_PASSWORD}}', '$KEYCLOAK_POSTGRES_PASSWORD');
+  const fillYaml = raw =>
+    fillTemplates(raw, {
+      ns,
+      hostname,
+      tlsSecretName,
+      keycloakVersion,
+      postgresVersion,
+      image: keycloakImage(addonCfg, keycloakVersion),
+      pv: addonCfg.postgres?.persistentVolume || cfg.postgres?.persistentVolume || {},
+    });
 
   const postgresYaml = fillYaml(postgresYamlRaw);
   const keycloakYaml = fillYaml(keycloakYamlRaw);
@@ -493,18 +524,30 @@ ${realmSnippets}${soloUISection}`;
 }
 
 export async function cleanup(addonCfg, clusterName) {
-  const [postgresYaml, keycloakYaml] = await Promise.all([
+  const [postgresRaw, keycloakRaw] = await Promise.all([
     fs.promises.readFile(join(__dir, 'config/postgres.yaml'), 'utf8'),
     fs.promises.readFile(join(__dir, 'config/keycloak.yaml'), 'utf8'),
   ]);
+  const cfg = addonCfg.config || {};
   const ns = addonCfg.namespace || 'keycloak';
   const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const keycloakVersion = addonCfg.version || cfg.version || DEFAULT_KEYCLOAK_VERSION;
+  const fill = raw =>
+    fillTemplates(raw, {
+      ns,
+      hostname: tpl(cfg.hostname, null) || 'keycloak.example.com',
+      tlsSecretName: tpl(cfg.tls?.secretName, null) || 'keycloak-tls',
+      keycloakVersion,
+      postgresVersion: cfg.postgresVersion || DEFAULT_POSTGRES_VERSION,
+      image: keycloakImage(addonCfg, keycloakVersion),
+      pv: addonCfg.postgres?.persistentVolume || cfg.postgres?.persistentVolume || {},
+    }).trimEnd();
   return `\`\`\`bash
 kubectl --context=${ctx} delete -n ${ns} -f - <<'EOF'
-${keycloakYaml.trimEnd()}
+${fill(keycloakRaw)}
 EOF
 kubectl --context=${ctx} delete -n ${ns} -f - <<'EOF'
-${postgresYaml.trimEnd()}
+${fill(postgresRaw)}
 EOF
 kubectl --context=${ctx} delete namespace ${ns}
 \`\`\``;
