@@ -321,7 +321,11 @@ export class RunbookBuilder {
     let cleanupIndex = 1;
     const cleanupSections = [];
 
-    const usecaseCleanup = usecaseAdapter.generateCleanupSections(9, this.selection, cleanupIndex);
+    const usecaseCleanup = await usecaseAdapter.generateCleanupSections(
+      9,
+      this.selection,
+      cleanupIndex
+    );
     cleanupSections.push(...usecaseCleanup);
     cleanupIndex += usecaseCleanup.length;
 
@@ -340,8 +344,9 @@ export class RunbookBuilder {
     const infraCleanup = infraAdapter.generateCleanupSections(9, this.selection, cleanupIndex);
     cleanupSections.push(...infraCleanup);
 
+    const contextNote = usecaseAdapter.contextNote(this.selection);
     const lab9 = cleanupSections.length
-      ? `## Lab 9 — Cleanup\n\n${cleanupSections.join('\n\n---\n\n')}`
+      ? `## Lab 9 — Cleanup\n\n${contextNote ? `${contextNote}\n\n` : ''}${cleanupSections.join('\n\n---\n\n')}`
       : '';
 
     // Built last: which reader-supplied variables to list depends on what the other labs use.

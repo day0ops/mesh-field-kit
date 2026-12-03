@@ -1,20 +1,9 @@
 // src/lib/runbook-adapters/usecase.js
-import { readFileSync } from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { dump as yamlDump } from 'js-yaml';
-import { resolveRunbookTemplates } from './template-vars.js';
-import { manifestBlock } from './manifest.js';
-import { codifyProse } from './codify.js';
 import { FeatureManager } from '../../../features/index.js';
-import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
+import { codifyProse } from './codify.js';
+import { heredocBody } from './manifest.js';
+import { planDeploy, planCleanup } from './usecase-plan.js';
 import { contextVar } from './context-var.js';
-
-const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-
-const FEATURE_BUILDERS = {
-  'ingress-httproute': IngressHttpRouteFeature,
-};
 
 export class UseCaseAdapter {
   // Credentials and overrides the selected use cases' features read at deploy time.
@@ -26,178 +15,120 @@ export class UseCaseAdapter {
     return [];
   }
 
+  /**
+   * Note for a single-cluster profile: features and applications that name no cluster run
+   * against the current kubectl context (as they do under the CLI), so point it at the demo
+   * cluster first. Empty for profiles with several clusters, where use cases name theirs.
+   */
+  contextNote(selection) {
+    const clusters = selection.infraProfile?.spec?.clusters || [];
+    if (clusters.length !== 1 || !(selection.usecases || []).length) return '';
+    return [
+      'Use case commands that name no cluster run against your current kubectl context. Point it at the demo cluster first:',
+      '',
+      '```bash',
+      `kubectl config use-context "${contextVar(clusters[0].name)}"`,
+      '```',
+    ].join('\n');
+  }
+
   async generate(labNum, selection) {
     const { usecases = [] } = selection;
     if (usecases.length === 0) return '';
 
-    const options = _runbookOptions(selection);
     const sections = [];
     let subIndex = 1;
-
     for (const usecase of usecases) {
       const heading = `### Lab ${labNum}.${subIndex} — ${usecaseName(usecase)}`;
-      const content = this._renderUsecase(usecase, options);
-      sections.push(`${heading}\n\n${content}`);
+      sections.push(`${heading}\n\n${await this._renderUsecase(usecase, selection)}`);
       subIndex++;
     }
 
-    return `## Lab ${labNum} — Use Cases\n\n${sections.join('\n\n---\n\n')}`;
+    const intro = this.contextNote(selection);
+    return `## Lab ${labNum} — Use Cases\n\n${intro ? `${intro}\n\n` : ''}${sections.join('\n\n---\n\n')}`;
   }
 
-  generateCleanupSections(labNum, selection, startIndex) {
+  async generateCleanupSections(labNum, selection, startIndex) {
     const { usecases = [] } = selection;
-    if (usecases.length === 0) return [];
-
-    const options = _runbookOptions(selection);
-    return usecases.map((usecase, i) => {
+    const sections = [];
+    for (const [i, usecase] of usecases.entries()) {
       const heading = `### Lab ${labNum}.${startIndex + i} — ${usecaseName(usecase)} Cleanup`;
-      return `${heading}\n\n${this._renderCleanupSteps(usecase, options)}`;
-    });
+      sections.push(`${heading}\n\n${await this._renderCleanup(usecase, selection)}`);
+    }
+    return sections;
   }
 
-  _renderCleanupSteps(usecase, options) {
+  async _renderCleanup(usecase, selection) {
+    const plan = await planCleanup(usecase, selection);
     const lines = [];
 
-    const features = usecase.spec.features || [];
-    if (features.length) {
-      lines.push('Remove the features in reverse order of creation:');
-      lines.push('');
-      for (const feature of [...features].reverse()) {
-        const clusterNames = (feature.clusters || []).map(c => c.name);
-        const FeatureClass = FEATURE_BUILDERS[feature.name];
-
-        if (feature.description) {
-          lines.push(`**${codifyProse(feature.description)}** (\`${feature.name}\`)`);
-        } else {
-          lines.push(`**${feature.name}**`);
-        }
-        lines.push('');
-
-        if (FeatureClass?.buildRunbook) {
-          const resources = FeatureClass.buildRunbook(
-            _resolveEnvTemplates(feature.config, options.env),
-            options
+    if (plan.features.length) {
+      lines.push('Remove the features in reverse order of creation:', '');
+      for (const { feature, clusters, steps, keptByDefault } of plan.features) {
+        lines.push(_featureLabel(feature), '');
+        if (keptByDefault) {
+          lines.push(
+            '_The CLI keeps this certificate unless cleanup is forced, since re-issuing it is slow. Run these to remove it._',
+            ''
           );
-          const targets = clusterNames.length ? clusterNames : [null];
-          const cmds = [];
-          for (const clusterName of targets) {
-            const ctxFlag = clusterName ? `--context ${contextVar(clusterName)} ` : '';
-            for (const resource of resources) {
-              const kind = (resource.kind || '').toLowerCase();
-              const name = resource.metadata?.name;
-              const nsFlag = resource.metadata?.namespace
-                ? `-n ${resource.metadata.namespace} `
-                : '';
-              cmds.push(
-                `kubectl delete ${ctxFlag}${kind} ${name} ${nsFlag}--ignore-not-found=true`
-              );
-            }
-          }
-          lines.push('```bash');
-          lines.push(cmds.join('\n'));
-          lines.push('```');
-          lines.push('');
-        } else {
-          lines.push('_No generated manifest for this feature — remove it manually if needed._');
-          lines.push('');
         }
+        lines.push(..._renderSteps(steps, clusters, 'Nothing to remove.'));
       }
     }
 
-    const apps = usecase.spec.requires?.applications || [];
-    if (apps.length) {
-      lines.push('Remove the prerequisite applications:');
-      lines.push('');
-      for (const app of [...apps].reverse()) {
-        lines.push(`**${app.name}**`);
-        lines.push('');
-        const appPath = join(PROJECT_ROOT, 'extras', 'applications', app.name, `${app.name}.yaml`);
-        let appYaml;
-        try {
-          appYaml = _resolveEnvTemplates(readFileSync(appPath, 'utf8').trim(), options.env);
-        } catch {
-          appYaml = `# ${app.name} manifest not found at ${appPath}`;
-        }
-        lines.push(...manifestBlock(appYaml, { verb: 'delete' }));
+    if (plan.applications.length) {
+      lines.push('Remove the prerequisite applications:', '');
+      for (const { app, clusters, steps } of plan.applications) {
+        lines.push(`**${app.name}**`, '', ..._renderSteps(steps, clusters));
+      }
+      if (plan.namespaces.length) {
+        lines.push('Delete the namespaces they were deployed into:', '');
+        lines.push(..._renderSteps(plan.namespaces, []));
       }
     }
 
     return lines.join('\n').trimEnd();
   }
 
-  _renderUsecase(usecase, options) {
+  async _renderUsecase(usecase, selection) {
+    const plan = await planDeploy(usecase, selection);
     const lines = [];
 
     if (usecase.metadata.description) {
-      lines.push(formatDescription(usecase.metadata.description));
-      lines.push('');
+      lines.push(formatDescription(usecase.metadata.description), '');
     }
 
     if (usecase.spec.diagram) {
-      lines.push('```mermaid');
       lines.push(
+        '```mermaid',
         usecase.spec.diagram
           .replace(/\\n/g, '<br>')
           .replace(/\s*·\s*/g, '<br>')
-          .trim()
+          .trim(),
+        '```',
+        ''
       );
-      lines.push('```');
-      lines.push('');
     }
 
-    const apps = usecase.spec.requires?.applications || [];
-    if (apps.length) {
-      lines.push('Deploy the required applications:');
-      lines.push('');
-      for (const app of apps) {
-        const appPath = join(PROJECT_ROOT, 'extras', 'applications', app.name, `${app.name}.yaml`);
-        let appYaml;
-        try {
-          appYaml = _resolveEnvTemplates(readFileSync(appPath, 'utf8').trim(), options.env);
-        } catch {
-          appYaml = `# ${app.name} manifest not found at ${appPath}`;
-        }
-        lines.push(...manifestBlock(appYaml));
+    if (plan.applications.length) {
+      lines.push('Deploy the required applications:', '');
+      for (const { app, clusters, steps } of plan.applications) {
+        lines.push(`**${app.name}**`, '', ..._renderSteps(steps, clusters));
       }
     }
 
-    if (usecase.spec.features?.length) {
-      lines.push('Apply the features in order:');
-      lines.push('');
-      for (const feature of usecase.spec.features) {
-        const clusterNames = (feature.clusters || []).map(c => c.name);
-        const FeatureClass = FEATURE_BUILDERS[feature.name];
-
-        if (feature.description) {
-          lines.push(`**${codifyProse(feature.description)}** (\`${feature.name}\`)`);
-          lines.push('');
-        } else {
-          lines.push(`**${feature.name}**`);
-          lines.push('');
+    if (plan.features.length) {
+      lines.push('Apply the features in order:', '');
+      for (const { feature, clusters, steps } of plan.features) {
+        lines.push(_featureLabel(feature), '');
+        for (const note of [feature.notes ?? []].flat()) {
+          lines.push(`> **Note:** ${codifyProse(note)}`, '');
         }
-
-        if (FeatureClass?.buildRunbook) {
-          const resources = FeatureClass.buildRunbook(
-            _resolveEnvTemplates(feature.config, options.env),
-            options
-          );
-          const targets = clusterNames.length ? clusterNames : [null];
-          for (const clusterName of targets) {
-            const ctxFlag = clusterName ? `--context ${contextVar(clusterName)} ` : '';
-            if (clusterName) lines.push(`Apply on **${clusterName}** cluster:`);
-            const docs = resources.map(r => yamlDump(r, { lineWidth: -1, indent: 2 }).trimEnd());
-            lines.push(...manifestBlock(docs.join('\n---\n'), { contextFlag: ctxFlag.trim() }));
-          }
-        } else if (feature.config && Object.keys(feature.config).length > 0) {
-          lines.push('```yaml');
-          lines.push(yamlDump(_resolveEnvTemplates(feature.config, options.env)).trim());
-          lines.push('```');
-          lines.push('');
-        }
+        lines.push(..._renderSteps(steps, clusters, 'No commands to run.'));
       }
     }
 
-    return lines.join('\n');
+    return lines.join('\n').trimEnd();
   }
 
   cleanup(_selection) {
@@ -231,10 +162,47 @@ export function usecaseName(usecase) {
   return usecase.metadata.name.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
-function _runbookOptions(selection) {
-  return { env: selection.environment };
+function _featureLabel(feature) {
+  return feature.description
+    ? `**${codifyProse(feature.description)}** (\`${feature.name}\`)`
+    : `**${feature.name}**`;
 }
 
-function _resolveEnvTemplates(config, env) {
-  return resolveRunbookTemplates(config, { env });
+// Context variable a command targets, if any: `--context $EAST_CONTEXT` or `--context=$EAST_CONTEXT`.
+const CONTEXT_FLAG = /--(?:kube-)?context[= ](\$[A-Z0-9_]+_CONTEXT)/;
+
+/**
+ * Recorded steps as bash blocks. Consecutive commands for the same cluster share a block, a
+ * command that takes stdin ends its block as a heredoc, and for a feature on several clusters
+ * each block is labeled with the cluster its commands target.
+ */
+function _renderSteps(steps, clusters, emptyText = '') {
+  if (!steps.length) return emptyText ? [`_${emptyText}_`, ''] : [];
+
+  const clusterByVar = new Map(clusters.map(c => [c.context, c.name]));
+  const runs = [];
+  for (const step of steps) {
+    const cluster = clusterByVar.get(step.command.match(CONTEXT_FLAG)?.[1]) ?? null;
+    const last = runs.at(-1);
+    if (last && last.cluster === cluster && !last.closed) {
+      last.steps.push(step);
+    } else {
+      runs.push({ cluster, steps: [step], closed: false });
+    }
+    if (step.input !== undefined) runs.at(-1).closed = true;
+  }
+
+  const lines = [];
+  for (const run of runs) {
+    if (clusters.length > 1 && run.cluster) lines.push(`On **${run.cluster}**:`, '');
+    lines.push('```bash');
+    for (const step of run.steps) lines.push(..._commandLines(step));
+    lines.push('```', '');
+  }
+  return lines;
+}
+
+function _commandLines({ command, input }) {
+  const cmd = command.replace(/\b(kubectl|helm|istioctl) {2,}/g, '$1 ').trimEnd();
+  return input === undefined ? [cmd] : [`${cmd} <<EOF`, heredocBody(input.trimEnd()), 'EOF'];
 }

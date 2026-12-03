@@ -86,7 +86,11 @@ const mockUsecase = {
         description: 'Deny all traffic by default',
         config: { namespace: 'demo' },
       },
-      { name: 'authorization-policy', description: 'Allow specific workloads', config: {} },
+      {
+        name: 'authorization-policy',
+        description: 'Allow specific workloads',
+        config: { namespace: 'demo', policyName: 'allow-clients', rules: [{}] },
+      },
     ],
     tests: [{ name: 'auth-enforced', description: 'Verify unauthenticated request is rejected' }],
   },
@@ -101,16 +105,25 @@ test('UseCaseAdapter.generate returns empty string when no usecases selected', a
 
 test('UseCaseAdapter.generate produces lab section with use case name', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('## Lab 4');
   expect(md).toContain('authorization-policy');
   expect(md).toContain('Enforce zero-trust L4 authorization');
+  expect(md).toContain('### Lab 4.1 — Zero Trust L4');
 });
 
 test('UseCaseAdapter.generate includes mermaid diagram when present', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('```mermaid');
   expect(md).toContain('sequenceDiagram');
@@ -118,7 +131,11 @@ test('UseCaseAdapter.generate includes mermaid diagram when present', async () =
 
 test('UseCaseAdapter.generate includes feature steps', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('deny-all-policy');
   expect(md).toContain('authorization-policy');
