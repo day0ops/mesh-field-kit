@@ -1,7 +1,7 @@
 // src/lib/runbook-html.js
 import { Marked } from 'marked';
-import { scanHeadings, slugify } from './runbook.js';
-import { usecaseTitle } from './runbook-adapters/usecase.js';
+import { HeadingSlugger, scanHeadings, slugify } from './runbook.js';
+import { formatDescription, usecaseName } from './runbook-adapters/usecase.js';
 
 const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
 const HLJS_JS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js';
@@ -367,6 +367,7 @@ function _labId(headingText, index) {
 
 function _renderChunks(chunks, marked) {
   const entries = [];
+  const slugger = new HeadingSlugger();
 
   const htmlChunks = chunks.map((chunk, idx) => {
     const lines = chunk.split('\n');
@@ -375,9 +376,11 @@ function _renderChunks(chunks, marked) {
     const labId = _labId(title, idx);
 
     entries.push({ level: 2, text: title, anchor: labId });
-    for (const heading of scanHeadings(body)) {
+    const headings = scanHeadings(body, slugger);
+    for (const heading of headings) {
       if (heading.level === 3 || heading.level === 4) entries.push(heading);
     }
+    marked.setAnchors(headings.map(h => h.anchor));
 
     const { replaced, blocks } = _extractMermaidBlocks(body);
     const html = _reinsertMermaidBlocks(marked.parse(replaced), blocks);
@@ -407,7 +410,7 @@ function _renderHero(selection, marked) {
   const description = usecase.metadata?.description;
   const diagram = usecase.spec?.diagram;
 
-  const descriptionHtml = description ? marked.parse(description) : '';
+  const descriptionHtml = description ? marked.parse(formatDescription(description)) : '';
   const diagramHtml = diagram
     ? `<pre class="mermaid">${_escapeMermaid(
         diagram
@@ -418,24 +421,30 @@ function _renderHero(selection, marked) {
     : '';
 
   return `<header class="hero">
-<h2>${_escapeHtml(usecaseTitle(usecase))}</h2>
+<h2>${_escapeHtml(usecaseName(usecase))}</h2>
 ${descriptionHtml}
 ${diagramHtml}
 </header>`;
 }
 
+// Heading ids come from the same anchors as the nav (see _renderChunks), so repeated heading
+// text still links to the right section. setAnchors() loads them for the next parse() call.
 function _buildMarked() {
-  return new Marked({
+  const anchors = [];
+  const marked = new Marked({
     renderer: {
       heading(token) {
         const html = this.parser.parseInline(token.tokens);
         if (token.depth === 2 || token.depth === 3 || token.depth === 4) {
-          return `<h${token.depth} id="${slugify(token.text)}">${html}</h${token.depth}>\n`;
+          const id = anchors.shift() ?? slugify(token.text);
+          return `<h${token.depth} id="${id}">${html}</h${token.depth}>\n`;
         }
         return `<h${token.depth}>${html}</h${token.depth}>\n`;
       },
     },
   });
+  marked.setAnchors = list => anchors.splice(0, anchors.length, ...list);
+  return marked;
 }
 
 function _extractMermaidBlocks(markdown) {
@@ -521,6 +530,8 @@ blockquote {
   border-left: 4px solid var(--accent);
   border-radius: 0 8px 8px 0;
 }
+/* Inline code on an accent-dim background needs a contrasting fill to stay visible. */
+blockquote code { background: var(--surface); }
 blockquote p { margin: 0; }
 blockquote p + p { margin-top: 0.5rem; }
 

@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import { execa } from 'execa';
 import { spawn } from 'child_process';
+import { AsyncLocalStorage } from 'async_hooks';
 import ora from 'ora';
 import logSymbols from 'log-symbols';
 import stringWidth from 'string-width';
@@ -9,16 +10,23 @@ import stringWidth from 'string-width';
  * Common utilities for Mesh Field Kit
  */
 
+// Holds the steps captured by recordSteps() while a recording is active.
+const recordingScope = new AsyncLocalStorage();
+
+// Progress logging is muted while recording: the replay is for its steps, not its output.
 export class Logger {
   static info(message) {
+    if (recordingScope.getStore()) return;
     console.log(chalk.blue(logSymbols.info), message);
   }
 
   static success(message) {
+    if (recordingScope.getStore()) return;
     console.log(chalk.green(logSymbols.success), message);
   }
 
   static warn(message) {
+    if (recordingScope.getStore()) return;
     console.log(chalk.yellow(logSymbols.warning), message);
   }
 
@@ -431,9 +439,42 @@ function enrichError(error) {
   return error;
 }
 
+// Arguments made only of these characters need no quoting. `$` and braces stay bare on purpose:
+// a recorded `--context $EAST_CONTEXT` is meant for the reader's shell to expand.
+const BARE_SHELL_WORD = /^[\w@%+=:,./$\-{}]+$/;
+const shellWord = arg => (BARE_SHELL_WORD.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
+
+/**
+ * Run `fn` with every CommandRunner invocation recorded instead of executed, so a feature's
+ * deploy() or cleanup() can be replayed to learn what it would do without touching a cluster.
+ * Each command returns an empty successful result.
+ * @param {() => Promise<void>} fn
+ * @returns {Promise<Array<{command: string, input?: string}>>} in execution order; `input` is
+ *   the stdin the command would have received, e.g. the manifest of a `kubectl apply -f -`
+ */
+export async function recordSteps(fn) {
+  const steps = [];
+  await recordingScope.run(steps, fn);
+  return steps;
+}
+
+// Returns true when a recording is active, in which case the command must not run.
+function record(command, input) {
+  const steps = recordingScope.getStore();
+  if (!steps) return false;
+  steps.push(input === undefined ? { command } : { command, input });
+  return true;
+}
+
 export class CommandRunner {
   static async run(command, args = [], options = {}) {
     const { verbose = false, cwd = process.cwd() } = options;
+
+    const isShell = command === 'bash' && args[0] === '-c';
+    const line = isShell ? args[1] : [command, ...args].map(shellWord).join(' ');
+    if (record(line, options.input)) {
+      return { stdout: '', stderr: '', exitCode: 0, failed: false };
+    }
 
     if (verbose) {
       Logger.debug(`Running: ${command} ${args.join(' ')}`);
@@ -465,6 +506,8 @@ export class CommandRunner {
    */
   static async execStream(command, lineHandler, options = {}) {
     const { cwd = process.cwd(), env, ignoreError = false } = options;
+
+    if (record(command)) return { exitCode: 0 };
 
     return new Promise((resolve, reject) => {
       const child = spawn('bash', ['-c', command], {

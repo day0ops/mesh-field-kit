@@ -36,6 +36,8 @@ export class IngressHttpRouteFeature extends Feature {
    * Read parent Gateway's spec.gatewayClassName from the cluster.
    */
   async readGatewayClassName(context) {
+    // Planning for a runbook: the Gateway isn't there yet, and the class only drives a warning.
+    if (this.dryRun) return null;
     const ctxArgs = context ? ['--context', context] : [];
     const r = await KubernetesHelper.kubectl(
       [
@@ -120,51 +122,6 @@ export class IngressHttpRouteFeature extends Feature {
     };
     if (this.hostname) route.spec.hostnames = [this.hostname];
     return route;
-  }
-
-  static buildRunbook(config) {
-    const rules = (config.rules || []).map(rule => ({
-      ...rule,
-      backendRefs: (rule.backendRefs || []).map(ref => {
-        if (!ref.backendKind || ref.backendKind === 'Service') {
-          return {
-            name: ref.name,
-            ...(ref.port != null ? { port: ref.port } : {}),
-            kind: 'Service',
-            group: '',
-          };
-        }
-        if (ref.backendKind === 'Backend') {
-          return { name: ref.name, kind: 'Backend', group: 'gateway.kgateway.dev' };
-        }
-        if (ref.backendKind === 'Hostname') {
-          return {
-            name: ref.name,
-            ...(ref.port != null ? { port: ref.port } : {}),
-            kind: 'Hostname',
-            group: 'networking.istio.io',
-          };
-        }
-        return { name: ref.name };
-      }),
-    }));
-
-    const route = {
-      apiVersion: 'gateway.networking.k8s.io/v1',
-      kind: 'HTTPRoute',
-      metadata: {
-        name: config.routeName || config.gatewayName,
-        namespace: config.namespace,
-      },
-      spec: {
-        parentRefs: [
-          { name: config.gatewayName, namespace: config.gatewayNamespace || config.namespace },
-        ],
-        rules,
-      },
-    };
-    if (config.hostname) route.spec.hostnames = [config.hostname];
-    return [route];
   }
 
   async deploy() {

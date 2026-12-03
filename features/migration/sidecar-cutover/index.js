@@ -38,6 +38,15 @@ export class SidecarCutoverFeature extends Feature {
 
   async #restartWorkloads() {
     const ctxFlag = this.kubeContext ? `--context=${this.kubeContext}` : '';
+    if (this.dryRun) {
+      const ns = this.namespace;
+      await CommandRunner.exec(
+        `for dep in $(kubectl ${ctxFlag} get deployments -n ${ns} -o name); do ` +
+          `kubectl ${ctxFlag} -n ${ns} rollout restart "$dep" && ` +
+          `kubectl ${ctxFlag} -n ${ns} rollout status "$dep" --timeout=120s; done`
+      );
+      return;
+    }
     const result = await CommandRunner.exec(
       `kubectl ${ctxFlag} get deployments -n ${this.namespace} -o name`,
       { ignoreError: true }

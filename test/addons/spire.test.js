@@ -181,8 +181,8 @@ test('spire runbook generate returns markdown with helm commands', async () => {
 
 test('spire runbook generate threads kube-context into commands', async () => {
   const md = await spireRunbookGenerate(1, { certMode: 'self-signed' }, 'my-cluster', {}, {});
-  expect(md).toContain('--kube-context $MY-CLUSTER_CONTEXT');
-  expect(md).toContain('--context=$MY-CLUSTER_CONTEXT');
+  expect(md).toContain('--kube-context $MY_CLUSTER_CONTEXT');
+  expect(md).toContain('--context=$MY_CLUSTER_CONTEXT');
 });
 
 test('spire runbook generate emits secret.data.bundle placeholder in helm values', async () => {

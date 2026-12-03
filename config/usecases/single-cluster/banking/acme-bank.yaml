@@ -3,15 +3,8 @@ kind: UseCase
 metadata:
   name: acme-bank
   description: |
-    Acme Bank, a polyglot core-banking demo (github.com/day0ops/acme-bank), running
-    through kgateway + Istio ambient mesh. Exercises HTTP routing (with URL rewrites
-    stripping /api/<service> down to each backend's own path), and an east-west
-    AuthorizationPolicy restricting Accounts' internal gRPC port to the Dashboard BFF
-    only, plus an explicit second rule opening the public REST port to all callers
-    (ambient's default-deny-once-any-ALLOW-policy-exists semantics otherwise block
-    kgateway's own traffic to the same workload).
-    - Requires the 'keycloak' addon already installed with an 'acme-bank' realm
-      configured (roles: customer/banker/admin, admin composite of banker)
+    Acme Bank, a polyglot core-banking demo (github.com/day0ops/acme-bank), running through kgateway + Istio ambient mesh. Exercises HTTP routing (with URL rewrites stripping /api/<service> down to each backend's own path), and an east-west AuthorizationPolicy restricting Accounts' internal gRPC port to the Dashboard BFF only, plus an explicit second rule opening the public REST port to all callers (ambient's default-deny-once-any-ALLOW-policy-exists semantics otherwise block kgateway's own traffic to the same workload).
+    - Requires the 'keycloak' addon already installed with an 'acme-bank' realm configured (roles: customer/banker/admin, admin composite of banker)
     - Requires the 'redpanda' addon already installed
     - Requires the 'kgateway' addon already installed
 

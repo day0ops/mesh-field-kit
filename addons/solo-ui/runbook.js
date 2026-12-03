@@ -1,6 +1,7 @@
 // addons/solo-ui/runbook.js
 import { nlbSourceRangeAnnotations } from '../../src/lib/common.js';
 import { TemplateResolver } from '../../src/lib/template-resolver.js';
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 const resolveEnv = (v, env) =>
   TemplateResolver.resolveValues(v, TemplateResolver.buildContext({}, env));
@@ -50,7 +51,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
 function _generateManagement(addonCfg, clusterName, env) {
   const addon = addonSettings(addonCfg);
   const ns = addon.namespace || 'solo-enterprise';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const hostname = tpl(addon.hostname, env.spec.domains?.core?.soloUi) || 'soloui.example.com';
   const oidc = addon.oidc || {};
   const storageClass = addon.clickhouse?.persistentVolume?.storageClass || 'gp3';
@@ -255,7 +256,7 @@ ${httpsBlock}`;
 function _generateRelay(addonCfg, clusterName, _env) {
   const addon = addonSettings(addonCfg);
   const ns = addon.namespace || 'solo-enterprise';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const tunnel = addon.tunnel || {};
   const telemetry = addon.telemetry || {};
   const products = addon.products || {};
@@ -292,7 +293,7 @@ export function cleanup(addonCfg, clusterName) {
   const ns = addonCfg.namespace || 'solo-enterprise';
   const mode = addonCfg.mode || 'management';
   const releases = mode === 'relay' ? 'solo-relay' : 'solo-ui solo-ui-crds';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall ${releases} -n ${ns} --kube-context=${ctx}
 \`\`\``;

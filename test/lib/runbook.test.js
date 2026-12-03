@@ -86,7 +86,11 @@ const mockUsecase = {
         description: 'Deny all traffic by default',
         config: { namespace: 'demo' },
       },
-      { name: 'authorization-policy', description: 'Allow specific workloads', config: {} },
+      {
+        name: 'authorization-policy',
+        description: 'Allow specific workloads',
+        config: { namespace: 'demo', policyName: 'allow-clients', rules: [{}] },
+      },
     ],
     tests: [{ name: 'auth-enforced', description: 'Verify unauthenticated request is rejected' }],
   },
@@ -101,16 +105,25 @@ test('UseCaseAdapter.generate returns empty string when no usecases selected', a
 
 test('UseCaseAdapter.generate produces lab section with use case name', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('## Lab 4');
   expect(md).toContain('authorization-policy');
   expect(md).toContain('Enforce zero-trust L4 authorization');
+  expect(md).toContain('### Lab 4.1 — Zero Trust L4');
 });
 
 test('UseCaseAdapter.generate includes mermaid diagram when present', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('```mermaid');
   expect(md).toContain('sequenceDiagram');
@@ -118,7 +131,11 @@ test('UseCaseAdapter.generate includes mermaid diagram when present', async () =
 
 test('UseCaseAdapter.generate includes feature steps', async () => {
   const adapter = new UseCaseAdapter();
-  const selection = { usecases: [mockUsecase] };
+  const selection = {
+    usecases: [mockUsecase],
+    environment: { spec: {} },
+    infraProfile: { spec: { clusters: [{ name: 'demo' }] } },
+  };
   const md = await adapter.generate(4, selection);
   expect(md).toContain('deny-all-policy');
   expect(md).toContain('authorization-policy');
@@ -221,7 +238,7 @@ test('RunbookBuilder.buildHtml() writes a self-contained HTML file', async () =>
   fs.rmSync(selection.outputDir, { recursive: true });
 });
 
-import { scanHeadings, slugify } from '../../src/lib/runbook.js';
+import { scanHeadings, slugify, HeadingSlugger } from '../../src/lib/runbook.js';
 
 test('slugify lowercases, strips punctuation, and dashes spaces', () => {
   expect(slugify('Lab 5 — Cluster Bootstrap')).toBe('lab-5--cluster-bootstrap');
@@ -235,4 +252,27 @@ test('scanHeadings extracts h2/h3/h4 with levels and anchors', () => {
     { level: 3, text: 'Sub A', anchor: 'sub-a' },
     { level: 4, text: 'Deep', anchor: 'deep' },
   ]);
+});
+
+test('RunbookBuilder replaces the environment own values with reader variables', () => {
+  const builder = new RunbookBuilder({
+    environment: { spec: { acme: { email: 'someone@corp.example' } } },
+  });
+  expect(builder.selection.environment.spec.acme.email).toBe('${ACME_EMAIL}');
+});
+
+test('scanHeadings gives repeated heading text unique anchors', () => {
+  const entries = scanHeadings('## Lab\n### Steps\n### Steps\n### Steps');
+  expect(entries.map(e => e.anchor)).toEqual(['lab', 'steps', 'steps-1', 'steps-2']);
+});
+
+test('scanHeadings skips headings inside fenced code blocks', () => {
+  const entries = scanHeadings('### Real\n```bash\n## not a heading\n```\n### Next');
+  expect(entries.map(e => e.text)).toEqual(['Real', 'Next']);
+});
+
+test('scanHeadings shares uniqueness across pieces through one slugger', () => {
+  const slugger = new HeadingSlugger();
+  scanHeadings('### Steps', slugger);
+  expect(scanHeadings('### Steps', slugger)[0].anchor).toBe('steps-1');
 });

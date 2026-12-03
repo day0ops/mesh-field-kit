@@ -120,3 +120,19 @@ test('AddonAdapter.generateCleanupSections lists addons in reverse order', async
   // cert-manager (per-cluster) appears before cilium (global) after reversing
   expect(sections[0].indexOf('cert-manager')).toBeLessThan(sections[0].indexOf('cilium'));
 });
+
+test('AddonAdapter._iterateAddons resolves env templates in addon config', async () => {
+  const selection = {
+    profile: {
+      spec: {
+        addons: {
+          global: [{ name: 'cert-manager', version: '{{env.addons.cert-manager.version}}' }],
+          clusters: [],
+        },
+      },
+    },
+    environment: { spec: { addons: { 'cert-manager': { version: '1.21.2' } } } },
+  };
+  const [entry] = await new AddonAdapter()._iterateAddons(selection);
+  expect(entry.addon.version).toBe('1.21.2');
+});

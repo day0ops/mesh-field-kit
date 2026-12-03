@@ -1,5 +1,11 @@
 import { test, expect } from 'bun:test';
-import { nlbSourceRangeAnnotations, KubernetesHelper } from '../../src/lib/common.js';
+import {
+  nlbSourceRangeAnnotations,
+  KubernetesHelper,
+  CommandRunner,
+  recordSteps,
+  Logger,
+} from '../../src/lib/common.js';
 
 test('nlbSourceRangeAnnotations returns base NLB annotations with no source ranges', () => {
   const result = nlbSourceRangeAnnotations(null);
@@ -65,4 +71,64 @@ test('labelNamespaceForDataplaneMode still rejects an unknown mode', async () =>
   await expect(
     KubernetesHelper.labelNamespaceForDataplaneMode('test-ns', 'bogus', null, { quiet: true })
   ).rejects.toThrow("Invalid dataplane mode 'bogus'. Must be 'ambient', 'sidecar', or 'none'");
+});
+
+test('recordSteps records shell commands in order without running them', async () => {
+  const steps = await recordSteps(async () => {
+    await CommandRunner.exec('touch /nonexistent-dir/should-not-run');
+    await CommandRunner.exec('echo second');
+  });
+  expect(steps).toEqual([
+    { command: 'touch /nonexistent-dir/should-not-run' },
+    { command: 'echo second' },
+  ]);
+});
+
+test('recordSteps records argv commands as a quoted shell line and keeps shell variables bare', async () => {
+  const steps = await recordSteps(async () => {
+    await KubernetesHelper.kubectl(['--context', '$EAST_CONTEXT', 'get', 'cm', 'a b', "it's"]);
+  });
+  expect(steps).toEqual([{ command: "kubectl --context $EAST_CONTEXT get cm 'a b' 'it'\\''s'" }]);
+});
+
+test('recordSteps captures stdin as the step input', async () => {
+  const steps = await recordSteps(async () => {
+    await CommandRunner.exec('kubectl apply -f -', { input: 'kind: A' });
+  });
+  expect(steps).toEqual([{ command: 'kubectl apply -f -', input: 'kind: A' }]);
+});
+
+test('recorded commands return an empty successful result', async () => {
+  await recordSteps(async () => {
+    const result = await CommandRunner.exec('false');
+    expect(result.stdout).toBe('');
+    expect(result.exitCode).toBe(0);
+  });
+});
+
+test('recordings do not leak between concurrent scopes', async () => {
+  const [a, b] = await Promise.all([
+    recordSteps(async () => {
+      await new Promise(r => setTimeout(r, 5));
+      await CommandRunner.exec('echo a');
+    }),
+    recordSteps(async () => {
+      await CommandRunner.exec('echo b');
+    }),
+  ]);
+  expect(a).toEqual([{ command: 'echo a' }]);
+  expect(b).toEqual([{ command: 'echo b' }]);
+});
+
+test('recordSteps mutes progress logging', async () => {
+  const log = console.log;
+  const printed = [];
+  console.log = (...a) => printed.push(a);
+  try {
+    await recordSteps(async () => Logger.info('quiet'));
+    Logger.info('loud');
+  } finally {
+    console.log = log;
+  }
+  expect(printed).toHaveLength(1);
 });

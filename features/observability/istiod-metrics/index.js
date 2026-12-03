@@ -18,6 +18,21 @@ export class IstiodMetricsFeature extends Feature {
     return true;
   }
 
+  async runbookDeploy() {
+    const namespace = this.config.namespace || 'istio-system';
+    const metricsPort = this.config.metricsPort || 15014;
+    const contexts = this.clusterContexts?.length
+      ? this.clusterContexts.map(c => c.context)
+      : [null];
+
+    for (const context of contexts) {
+      const contextFlag = context ? `--context=${context}` : '';
+      await CommandRunner.exec(
+        `kubectl ${contextFlag} exec -n ${namespace} $(kubectl ${contextFlag} get pods -n ${namespace} -l app=istiod -o name | head -1) -- curl -s localhost:${metricsPort}/metrics | head -50`
+      );
+    }
+  }
+
   async deploy() {
     const namespace = this.config.namespace || 'istio-system';
     const metricsPort = this.config.metricsPort || 15014;

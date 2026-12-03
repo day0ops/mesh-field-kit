@@ -23,6 +23,36 @@ export class ZtunnelMetricsFeature extends Feature {
     return true;
   }
 
+  async runbookDeploy() {
+    const namespace = this.config.namespace || 'istio-system';
+    const metricsPort = this.config.metricsPort || 15020;
+    const contexts = this.clusterContexts?.length
+      ? this.clusterContexts.map(c => c.context)
+      : [null];
+
+    for (const context of contexts) {
+      const contextFlag = context ? `--context=${context}` : '';
+      await CommandRunner.exec(
+        `kubectl ${contextFlag} exec -n ${namespace} $(kubectl ${contextFlag} get pods -n ${namespace} -l app=ztunnel -o name | head -1) -- curl -s localhost:${metricsPort}/metrics | head -50`
+      );
+      if (this.config.installPodMonitor) {
+        await this.applyResource(this.#podMonitor(namespace, metricsPort), context);
+      }
+    }
+  }
+
+  #podMonitor(namespace, metricsPort) {
+    return {
+      apiVersion: 'monitoring.coreos.com/v1',
+      kind: 'PodMonitor',
+      metadata: { name: 'ztunnel', namespace },
+      spec: {
+        selector: { matchLabels: { app: 'ztunnel' } },
+        podMetricsEndpoints: [{ targetPort: metricsPort, path: '/metrics', interval: '15s' }],
+      },
+    };
+  }
+
   async deploy() {
     const namespace = this.config.namespace || 'istio-system';
     const metricsPort = this.config.metricsPort || 15020;
@@ -68,29 +98,7 @@ export class ZtunnelMetricsFeature extends Feature {
 
       if (this.config.installPodMonitor) {
         this.log(`Applying PodMonitor for ztunnel${contextInfo}...`, 'info');
-        await this.applyResource(
-          {
-            apiVersion: 'monitoring.coreos.com/v1',
-            kind: 'PodMonitor',
-            metadata: {
-              name: 'ztunnel',
-              namespace: namespace,
-            },
-            spec: {
-              selector: {
-                matchLabels: { app: 'ztunnel' },
-              },
-              podMetricsEndpoints: [
-                {
-                  targetPort: metricsPort,
-                  path: '/metrics',
-                  interval: '15s',
-                },
-              ],
-            },
-          },
-          context
-        );
+        await this.applyResource(this.#podMonitor(namespace, metricsPort), context);
         this.log('PodMonitor applied', 'success');
       }
     }

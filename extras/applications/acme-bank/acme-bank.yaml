@@ -545,4 +545,4 @@ spec:
             - { containerPort: 80, name: http }
           env:
             - name: KEYCLOAK_URL
-              value: 'https://keycloak.mesh-demo.kasunt.apac.fe.solo.io'
+              value: 'https://{{env.domains.core.keycloak}}'

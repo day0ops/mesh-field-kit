@@ -1,4 +1,5 @@
 // addons/spire/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // Profile addon entries nest their fields under `config:` (flattened onto the addon by
 // the real installer before use — see installer.js#installAddons). The runbook pipeline
@@ -83,7 +84,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, _env)
   const distinctRoots = cfg.distinctRoots === true;
   const multiRoot = cfg.multiRoot === true || distinctRoots;
   const openshift = cfg.platform === 'openshift';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const certsDir = `/tmp/spire-certs/${trustDomain}`;
 
   // The intermediate CA must carry basicConstraints=CA:true (openssl's default signing
@@ -393,7 +394,7 @@ EOF
 export function cleanup(addonCfg, clusterName) {
   const cfg = flatten(addonCfg);
   const ns = cfg.spireNamespace || 'spire-server';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 kubectl --context=${ctx} delete clusterspiffeid istio-ambient-reg istio-waypoint-reg istio-ztunnel-reg --ignore-not-found=true
 helm uninstall spire -n ${ns} --kube-context ${ctx} --no-hooks || true

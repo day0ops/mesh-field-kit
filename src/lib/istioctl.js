@@ -178,6 +178,20 @@ export class IstioctlHelper {
   }
 
   /**
+   * The `istioctl zc endpoints` command line for a service (or global hostname) in a cluster.
+   */
+  static zcEndpointsCommand({ service, serviceNamespace, hostname, context, bin = 'istioctl' }) {
+    const contextFlag = context ? ` --context=${context}` : '';
+    // --service/--service-namespace only match the cluster-local Service; cross-cluster
+    // "autogen" WorkloadEntries aggregated under a global mesh.internal ServiceEntry are
+    // only matched by --hostname.
+    const targetFlag = hostname
+      ? `--hostname ${hostname}`
+      : `--service ${service} --service-namespace ${serviceNamespace}`;
+    return `${bin} zc endpoints ${targetFlag}${contextFlag}`;
+  }
+
+  /**
    * Run istioctl zc endpoints for a service in a cluster context.
    * @returns {Promise<string>} combined stdout/stderr output
    */
@@ -195,14 +209,7 @@ export class IstioctlHelper {
     }
 
     const bin = istioctl.includes('/') ? `"${istioctl}"` : istioctl;
-    const contextFlag = context ? ` --context=${context}` : '';
-    // --service/--service-namespace only match the cluster-local Service; cross-cluster
-    // "autogen" WorkloadEntries aggregated under a global mesh.internal ServiceEntry are
-    // only matched by --hostname.
-    const targetFlag = hostname
-      ? `--hostname ${hostname}`
-      : `--service ${service} --service-namespace ${serviceNamespace}`;
-    const cmd = `${bin} zc endpoints ${targetFlag}${contextFlag}`;
+    const cmd = this.zcEndpointsCommand({ service, serviceNamespace, hostname, context, bin });
 
     const result = await CommandRunner.exec(cmd, {
       ignoreError: true,

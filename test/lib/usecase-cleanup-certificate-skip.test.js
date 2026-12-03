@@ -1,4 +1,4 @@
-import { test, expect, describe, beforeEach, afterEach, afterAll } from 'bun:test';
+import { test, expect, describe, beforeAll, beforeEach, afterEach, afterAll } from 'bun:test';
 import { mkdtempSync } from 'fs';
 import { writeFile, rm } from 'fs/promises';
 import { join } from 'path';
@@ -15,8 +15,6 @@ class RecordingFeature extends Feature {
   }
 }
 RecordingFeature.cleanedUp = [];
-FeatureManager.register('certificate', RecordingFeature);
-FeatureManager.register('__test-uc-cert-skip-other', RecordingFeature);
 
 const usecaseYaml =
   `apiVersion: mesh.demo/v1\n` +
@@ -38,6 +36,15 @@ let originalListInfraProfiles, originalMatchProfilesByKubeContext, originalKubec
 
 describe('UseCaseManager.cleanup certificate skip/force', () => {
   let tmpRoot;
+  let originalCertificate;
+
+  // The registry is process-wide: stand in for the real certificate feature only for this
+  // suite so other test files still see it.
+  beforeAll(() => {
+    originalCertificate = FeatureManager.get('certificate');
+    FeatureManager.register('certificate', RecordingFeature);
+    FeatureManager.register('__test-uc-cert-skip-other', RecordingFeature);
+  });
 
   beforeEach(() => {
     RecordingFeature.cleanedUp = [];
@@ -56,6 +63,9 @@ describe('UseCaseManager.cleanup certificate skip/force', () => {
   });
 
   afterAll(async () => {
+    if (originalCertificate) FeatureManager.register('certificate', originalCertificate);
+    else FeatureManager.features.delete('certificate');
+    FeatureManager.features.delete('__test-uc-cert-skip-other');
     if (tmpRoot) await rm(tmpRoot, { recursive: true, force: true });
   });
 

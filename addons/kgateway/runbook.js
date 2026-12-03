@@ -1,5 +1,6 @@
 // addons/kgateway/runbook.js
 import { dump as yamlDump } from 'js-yaml';
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // tpl: return v if it's a real value (not an unresolved {{...}} template), otherwise fb
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
@@ -217,7 +218,7 @@ export function envExportsFor(addonCfg, _profile, _env) {
 
 export async function generate(_subIndex, addonCfg, clusterName, _profile, env) {
   const s = settings(addonCfg);
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const ns = s.namespace;
   const mode = s.enterprise ? 'Enterprise' : 'OSS';
 
@@ -329,7 +330,7 @@ ${gatewaySection}${telemetrySection}`;
 
 export function cleanup(addonCfg, clusterName) {
   const s = settings(addonCfg);
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const ns = s.namespace;
   const lines = [];
 

@@ -1,4 +1,5 @@
 // addons/cilium/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 export function envVarsFor(_addonCfg, _clusterName) {
   return [];
@@ -18,7 +19,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, _env)
   const mode = addon.mode || 'chaining';
   const chainingTarget = addon.chainingTarget || 'aws-cni';
   const healthProbe = addon.enableHealthProbePolicy ? '\n  --set healthChecking=true \\' : '';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   return `Install Cilium as eBPF-based CNI in ${mode} mode on the **${clusterName}** cluster.
 
@@ -43,7 +44,7 @@ helm upgrade --install cilium cilium/cilium \\
 }
 
 export function cleanup(_addonCfg, clusterName) {
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall cilium -n kube-system --kube-context ${ctx}
 \`\`\``;

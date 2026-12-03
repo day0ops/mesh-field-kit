@@ -1,6 +1,8 @@
 // src/lib/runbook-adapters/install.js
 import { dump as yamlDump } from 'js-yaml';
 import { ConfigResolver } from '../config-resolver.js';
+import { heredocBody } from './manifest.js';
+import { contextVar } from './context-var.js';
 
 // Mirrors installer.js constants
 const CHART_MAP = {
@@ -45,7 +47,7 @@ function deepMerge(target, source) {
 }
 
 function resolveTemplates(obj, clusterName) {
-  const resolved = JSON.stringify(obj).replace(/\{\{cluster\.name\}\}/g, clusterName);
+  const resolved = JSON.stringify(obj).replace(/\{\{\s*cluster\.name\s*\}\}/g, clusterName);
   return JSON.parse(resolved);
 }
 
@@ -92,9 +94,59 @@ function buildBaseValues(componentName, { istioRepo, istioTag, meshProfile, ns }
   }
 }
 
+// Mirrors installer.js resolveConfig(): the profile wins, then an env override, then a default.
+// A profile that omits a field falls back to the shell variable so the reader can supply it,
+// and envVars() lists only the variables the generated commands actually reference.
+const ENV_OVERRIDES = [
+  {
+    name: 'ISTIO_VERSION',
+    required: true,
+    description: 'Solo Istio version to install',
+    applies: mesh => !mesh.istioVersion,
+  },
+  {
+    name: 'ISTIO_IMAGE',
+    required: false,
+    description: 'Istio image tag (default: the Istio version with a -solo suffix)',
+    applies: mesh => !mesh.image?.tag,
+  },
+  {
+    name: 'ISTIO_REPO',
+    required: false,
+    description: 'Istio image repository (default: us-docker.pkg.dev/soloio-img/istio)',
+    applies: mesh => !mesh.image?.istioRepo,
+  },
+  {
+    name: 'HELM_ISTIO_REPO',
+    required: false,
+    description: 'Istio Helm chart repository (default: us-docker.pkg.dev/soloio-img/istio-helm)',
+    applies: mesh => !mesh.image?.helmIstioRepo,
+  },
+  {
+    name: 'GATEWAY_API_VERSION',
+    required: false,
+    description: 'Gateway API release to install (default: v1.5.0)',
+    applies: mesh => !mesh.gatewayApiVersion,
+  },
+];
+
+export function meshSettings(mesh) {
+  const istioVersion = mesh.istioVersion || '${ISTIO_VERSION}';
+  const derivedTag = istioVersion.endsWith('-solo') ? istioVersion : `${istioVersion}-solo`;
+  return {
+    istioVersion,
+    istioRepo: mesh.image?.istioRepo || '${ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio}',
+    helmIstioRepo:
+      mesh.image?.helmIstioRepo || '${HELM_ISTIO_REPO:-us-docker.pkg.dev/soloio-img/istio-helm}',
+    istioTag: mesh.image?.tag || `\${ISTIO_IMAGE:-${derivedTag}}`,
+    gatewayApiVersion: mesh.gatewayApiVersion || '${GATEWAY_API_VERSION:-v1.5.0}',
+  };
+}
+
 export class InstallAdapter {
-  envVars(_selection) {
-    return [];
+  envVars(selection) {
+    const mesh = selection?.profile?.spec?.mesh || {};
+    return ENV_OVERRIDES.filter(v => v.applies(mesh)).map(({ applies: _applies, ...v }) => v);
   }
   envExports(_selection) {
     return [];
@@ -135,11 +187,8 @@ ${sections.join('\n\n')}`;
     const isMultiCluster = clusters.length > 1;
 
     const ns = 'istio-system';
-    const istioRepo = mesh.image?.istioRepo || 'us-docker.pkg.dev/soloio-img/istio';
-    const helmIstioRepo = mesh.image?.helmIstioRepo || 'us-docker.pkg.dev/soloio-img/istio-helm';
-    const istioVersion = mesh.istioVersion || '';
-    const istioTag = mesh.image?.tag || (istioVersion ? `${istioVersion}-solo` : '');
-    const gatewayApiVersion = mesh.gatewayApiVersion || 'v1.5.0';
+    const { istioRepo, helmIstioRepo, istioVersion, istioTag, gatewayApiVersion } =
+      meshSettings(mesh);
     const meshProfile = mesh.profile || 'ambient';
     const peeringMethod = mesh.peering || 'helm';
 
@@ -184,7 +233,7 @@ ${sections.join('\n\n')}`;
     if (certMode === 'self-signed') {
       const clusterBlocks = clusters
         .map(c => {
-          const ctx = `$${c.name.toUpperCase()}_CONTEXT`;
+          const ctx = `${contextVar(c.name)}`;
           return `# ${c.name}
 kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubectl --context=${ctx} apply -f -
 kubectl --context=${ctx} delete secret cacerts -n ${ns} --ignore-not-found=true
@@ -243,7 +292,7 @@ ${clusterBlocks}
     // cert-manager mode
     const clusterBlocks = clusters
       .map(c => {
-        const ctx = `$${c.name.toUpperCase()}_CONTEXT`;
+        const ctx = `${contextVar(c.name)}`;
         return `# ${c.name}
 kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubectl --context=${ctx} apply -f -
 kubectl --context=${ctx} create secret tls istio-root-ca-secret -n ${ns} \\
@@ -311,7 +360,7 @@ rm /tmp/ambient-root-ca-key.pem /tmp/ambient-root-ca-cert.pem
 
   _clusterSection(cluster, rawComponents, cfg, _isMultiCluster) {
     const { helmIstioRepo, istioTag, ns } = cfg;
-    const ctx = `$${cluster.name.toUpperCase()}_CONTEXT`;
+    const ctx = `${contextVar(cluster.name)}`;
     const installable = rawComponents.filter(c => !DEFERRED.has(c.name) && CHART_MAP[c.name]);
 
     const helmBlocks = installable.map(comp => {
@@ -346,8 +395,8 @@ helm upgrade --install ${release} oci://${helmIstioRepo}/${chart} \\
   --version ${istioTag} \\
 ${licenseFlag}  --wait \\
   --timeout 10m \\
-  -f - <<'EOF'
-${valuesYaml}
+  -f - <<EOF
+${heredocBody(valuesYaml)}
 EOF`;
     });
 
@@ -383,7 +432,7 @@ ${networkLabel}
       // helm peering-remote chart installed on each cluster pointing to all others
       const helmBlocks = clusters
         .map(cluster => {
-          const ctx = `$${cluster.name.toUpperCase()}_CONTEXT`;
+          const ctx = `${contextVar(cluster.name)}`;
           const profileVals = resolveTemplates(peeringRemote.values || {}, cluster.name);
           const valuesYaml = yamlDump(profileVals, { lineWidth: 120 })
             .trimEnd()
@@ -398,8 +447,8 @@ helm upgrade --install peering-remote oci://${helmIstioRepo}/peering \\
   --create-namespace \\
   --version ${istioTag} \\
   --wait \\
-  -f - <<'EOF'
-${valuesYaml}
+  -f - <<EOF
+${heredocBody(valuesYaml)}
 EOF`;
         })
         .join('\n\n');
@@ -413,7 +462,7 @@ ${helmBlocks}
       // East-west gateway (istioctl method)
       const gwBlocks = clusters
         .map(c => {
-          const ctx = `$${c.name.toUpperCase()}_CONTEXT`;
+          const ctx = `${contextVar(c.name)}`;
           return `# ${c.name}
 kubectl --context=${ctx} create namespace istio-eastwest --dry-run=client -o yaml | kubectl --context=${ctx} apply -f -
 istioctl --context=${ctx} install -y -f - <<'EOF'
@@ -468,8 +517,8 @@ ${clusters
       .filter(dst => dst.name !== src.name)
       .map(
         dst =>
-          `istioctl x create-remote-secret --context=$${src.name.toUpperCase()}_CONTEXT \\
-  --name=${src.name} | kubectl --context=$${dst.name.toUpperCase()}_CONTEXT apply -f -`
+          `istioctl x create-remote-secret --context=${contextVar(src.name)} \\
+  --name=${src.name} | kubectl --context=${contextVar(dst.name)} apply -f -`
       )
   )
   .join('\n')}
@@ -505,12 +554,12 @@ ${clusters
       lines.push('```bash');
       if (peeringMethod === 'helm') {
         for (const cluster of clusters) {
-          const ctx = `$${cluster.name.toUpperCase()}_CONTEXT`;
+          const ctx = `${contextVar(cluster.name)}`;
           lines.push(`helm uninstall peering-remote --kube-context=${ctx} -n istio-eastwest`);
         }
       } else {
         for (const cluster of clusters) {
-          const ctx = `--context=$${cluster.name.toUpperCase()}_CONTEXT`;
+          const ctx = `--context=${contextVar(cluster.name)}`;
           lines.push(`kubectl ${ctx} delete namespace istio-eastwest --ignore-not-found=true`);
         }
       }
@@ -521,7 +570,7 @@ ${clusters
     lines.push('Uninstall Istio components on each cluster (reverse of install order):');
     lines.push('');
     for (const cluster of clusters) {
-      const ctx = `$${cluster.name.toUpperCase()}_CONTEXT`;
+      const ctx = `${contextVar(cluster.name)}`;
       lines.push(`**Uninstall on \`${cluster.name}\`**`);
       lines.push('');
       lines.push('```bash');

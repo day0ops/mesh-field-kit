@@ -41,6 +41,61 @@ export class CrlEnforcementFeature extends Feature {
     return context ? `--context=${context}` : '';
   }
 
+  async runbookDeploy() {
+    const ns = this.certsNamespace;
+    const flag = this.contextFlag;
+    await CommandRunner.exec('mkdir -p crl-demo/cadb/newcerts && cd crl-demo');
+    await CommandRunner.exec(
+      `for key in ca-cert.pem ca-key.pem root-cert.pem; do kubectl ${flag} get secret cacerts -n ${ns} -o "jsonpath={.data.\${key//./\\.}}" | base64 -d > "$key"; done`
+    );
+    await CommandRunner.exec(
+      'touch cadb/index.txt && echo 1000 > cadb/serial && echo 1000 > cadb/crlnumber'
+    );
+    await CommandRunner.exec('cat > cadb/openssl.cnf', {
+      input: [
+        '[ca]',
+        'default_ca = CA_default',
+        '',
+        '[CA_default]',
+        'dir = ${PWD}/cadb',
+        'database = ${PWD}/cadb/index.txt',
+        'serial = ${PWD}/cadb/serial',
+        'new_certs_dir = ${PWD}/cadb/newcerts',
+        'certificate = ${PWD}/ca-cert.pem',
+        'private_key = ${PWD}/ca-key.pem',
+        'crlnumber = ${PWD}/cadb/crlnumber',
+        'default_md = sha256',
+        'default_days = 30',
+        'default_crl_days = 30',
+        'policy = policy_anything',
+        '',
+        '[policy_anything]',
+        'commonName = supplied',
+      ].join('\n'),
+    });
+    for (const name of ['crl-test-revoked', 'crl-test-control']) {
+      await CommandRunner.exec(
+        `openssl genrsa -out cadb/${name}-key.pem 2048 && ` +
+          `openssl req -new -key cadb/${name}-key.pem -out cadb/${name}-csr.pem -subj "/CN=${name}" && ` +
+          `openssl ca -config cadb/openssl.cnf -in cadb/${name}-csr.pem -out cadb/${name}-cert.pem -batch -notext`
+      );
+    }
+    await CommandRunner.exec(
+      'openssl ca -config cadb/openssl.cnf -revoke cadb/crl-test-revoked-cert.pem -batch && ' +
+        'openssl ca -config cadb/openssl.cnf -gencrl -out ca-crl.pem -batch'
+    );
+    await CommandRunner.exec(
+      `kubectl ${flag} patch secret cacerts -n ${ns} --type merge -p '{"data":{"ca-crl.pem":"'"$(base64 < ca-crl.pem | tr -d '\\n')"'"}}'`
+    );
+    await CommandRunner.exec('cat ca-cert.pem root-cert.pem > chain.pem');
+    await CommandRunner.exec(
+      'openssl verify -crl_check -CAfile chain.pem -CRLfile ca-crl.pem cadb/crl-test-revoked-cert.pem'
+    );
+    await CommandRunner.exec(
+      'openssl verify -crl_check -CAfile chain.pem -CRLfile ca-crl.pem cadb/crl-test-control-cert.pem'
+    );
+  }
+
   async deploy() {
     mkdirSync(this.workDir, { recursive: true });
 

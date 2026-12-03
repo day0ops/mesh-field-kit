@@ -40,6 +40,15 @@ bun run src/cli.js check-deps
 ```bash
 export ENTERPRISE_ISTIO_LICENSE=<key>    # Required for install
 export ISTIO_VERSION=1.30.3              # Optional, defaults to profile spec.mesh.istioVersion
+export ISTIO_IMAGE=                      # Optional, Istio image tag (default is the Istio version with a -solo suffix); the profile's spec.mesh.image.tag wins
+export ISTIO_REPO=                       # Optional, Istio image repository; the profile's spec.mesh.image.istioRepo wins
+export HELM_ISTIO_REPO=                  # Optional, Istio Helm chart repository; the profile's spec.mesh.image.helmIstioRepo wins
+export GATEWAY_API_VERSION=              # Optional, Gateway API release; the profile's spec.mesh.gatewayApiVersion wins
+
+# vm-integration feature: ISTIO_IMAGE (or ISTIO_VERSION) and ISTIO_REPO above apply to the VM ztunnel unless config.istioImage / config.istioRepo is set
+
+# usecase deploy: set to skip the automatic spec.tests run (the runbook lists each use case's tests under "Test it")
+export DISABLE_TEST=
 
 # ROSA infra profiles (rosa, eks-rosa providers) - also requires the rosa/oc CLIs
 export RHCS_CLIENT_ID=                   # Red Hat Hybrid Cloud Console service account
@@ -104,6 +113,10 @@ Each feature directory contains `index.js` (the Feature subclass) and optionally
 3. Register in `features/index.js` via `FeatureManager.register('<name>', FeatureClass)`.
 
 ### Keep runbooks in sync
+
+The runbook's env var table lists only what adapters declare via `envVars()`, and a use case contributes its features' `Feature.envVars()`. A feature that starts reading a new `process.env` var must override `envVars()` in the same change, and the var must be added to the list above.
+
+A use case's runbook steps are not hand-written: `FeatureManager.plan()` replays a feature's `deploy()` or `cleanup()` with every `CommandRunner` call recorded instead of run, so the steps cannot drift from the code. A feature whose `deploy()` does work a recording cannot capture (local files, ssh, polling loops, decisions based on command output) must override `runbookDeploy()` / `runbookCleanup()` or branch on `this.dryRun`, and record the equivalent commands.
 
 Each addon's `runbook.js` sidecar (next to `index.js`) hand-reconstructs its install/cleanup commands rather than executing the real code, so it silently drifts if not updated alongside the addon. When adding or changing an addon or feature's install steps, add/update its `runbook.js`/`buildRunbook()` in the same change.
 

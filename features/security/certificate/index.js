@@ -1,6 +1,6 @@
 // features/security/certificate/index.js
 import { Feature } from '../../../src/lib/feature.js';
-import { KubernetesHelper } from '../../../src/lib/common.js';
+import { CommandRunner, KubernetesHelper } from '../../../src/lib/common.js';
 
 /**
  * Certificate Feature
@@ -58,6 +58,12 @@ export class CertificateFeature extends Feature {
   }
 
   async waitForReady(secretName, namespace, maxAttempts = 60) {
+    if (this.dryRun) {
+      await CommandRunner.exec(
+        `kubectl wait certificate/${secretName} -n ${namespace} --for=condition=Ready --timeout=${maxAttempts * 2}s`
+      );
+      return;
+    }
     for (let i = 0; i < maxAttempts; i++) {
       try {
         const result = await KubernetesHelper.kubectl([
