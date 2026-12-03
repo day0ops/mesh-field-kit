@@ -63,3 +63,24 @@ test('EnvAdapter dedup logic: first-occurrence wins', () => {
   expect(deduped).toHaveLength(1);
   expect(deduped[0].description).toBe('first');
 });
+
+test('EnvAdapter export block lists required credentials as empty exports', () => {
+  const md = new EnvAdapter().generate(1, mockSelection, mockVars, mockExports);
+  const block = md.split('<summary>')[1];
+  expect(block).toContain(
+    '# Credentials\nexport ENTERPRISE_ISTIO_LICENSE=""\nexport AWS_PROFILE=""'
+  );
+});
+
+test('EnvAdapter export block comments out optional credentials', () => {
+  const md = new EnvAdapter().generate(1, mockSelection, mockVars, mockExports);
+  const block = md.split('<summary>')[1];
+  expect(block).toContain('# Optional credentials\n# export GRAFANA_HOSTNAME=""');
+  expect(block).not.toMatch(/^export GRAFANA_HOSTNAME/m);
+});
+
+test('EnvAdapter export block does not duplicate a var that also has a computed export', () => {
+  const vars = [{ name: 'AWS_REGION', description: 'r', required: true }];
+  const md = new EnvAdapter().generate(1, mockSelection, vars, mockExports);
+  expect(md.match(/export AWS_REGION=/g)).toHaveLength(1);
+});

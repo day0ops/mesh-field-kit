@@ -36,9 +36,7 @@ export class EnvAdapter {
       ),
     ].join('\n');
 
-    const exportLines = consolidatedExports
-      .map(e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`)
-      .join('\n');
+    const exportLines = _exportBlock(consolidatedVars, consolidatedExports);
 
     // Cluster context section — highlighted separately for clarity
     let contextSection = '';
@@ -84,4 +82,32 @@ ${exportLines}
   cleanup(_selection) {
     return '';
   }
+}
+
+// Credentials carry no value (the reader supplies it). Required ones are exported empty to be
+// filled in; optional ones stay commented out so pasting the block doesn't blank a value that
+// is already set in the reader's shell.
+function _exportBlock(vars, exports) {
+  const exported = new Set(exports.map(e => e.name));
+  const credentials = vars.filter(v => !exported.has(v.name));
+  const required = credentials.filter(v => v.required);
+  const optional = credentials.filter(v => !v.required);
+
+  const sections = [];
+  if (required.length > 0) {
+    sections.push(['# Credentials', ...required.map(v => `export ${v.name}=""`)].join('\n'));
+  }
+  if (optional.length > 0) {
+    sections.push(
+      ['# Optional credentials', ...optional.map(v => `# export ${v.name}=""`)].join('\n')
+    );
+  }
+  if (exports.length > 0) {
+    sections.push(
+      exports
+        .map(e => `${e.comment ? `# ${e.comment}\n` : ''}export ${e.name}="${e.value}"`)
+        .join('\n')
+    );
+  }
+  return sections.join('\n\n');
 }
