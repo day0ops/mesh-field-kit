@@ -1,8 +1,7 @@
 import { readdir, readFile } from 'fs/promises';
-import { existsSync, writeFileSync, unlinkSync } from 'fs';
+import { existsSync } from 'fs';
 import { join, basename, relative, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { tmpdir } from 'os';
 import yaml from 'js-yaml';
 import { Prompts, waitForKey } from './prompts.js';
 import { showUseCaseOverview, showStepHeader, showWaitPrompt } from './diagrams.js';
@@ -384,15 +383,10 @@ export class UseCaseManager {
   }
 
   /**
-   * Deploy an application
+   * Load an application's manifests with templates resolved and the namespace applied.
+   * @returns {Promise<{resources: object[], targetNamespace: string}>}
    */
-  static async deployApplication(
-    appName,
-    namespace = null,
-    clusterContexts = null,
-    templateContext = null,
-    dataplaneMode = 'ambient'
-  ) {
+  static async loadApplication(appName, namespace = null, templateContext = null) {
     const appPath = join(PROJECT_ROOT, 'extras', 'applications', appName, `${appName}.yaml`);
 
     if (!existsSync(appPath)) {
@@ -417,6 +411,57 @@ export class UseCaseManager {
     }
 
     const targetNamespace = namespace || resources[0]?.metadata?.namespace || 'default';
+    return { resources, targetNamespace };
+  }
+
+  /**
+   * Put a loaded application on one cluster: create its namespace, label it for the dataplane
+   * mode, and apply its manifests.
+   */
+  static async installApplication({
+    resources,
+    targetNamespace,
+    context = null,
+    dataplaneMode = 'ambient',
+    quiet = false,
+  }) {
+    const contextFlag = context ? `--context=${context}` : '';
+    await CommandRunner.exec(
+      `kubectl ${contextFlag} create namespace ${targetNamespace} --dry-run=client -o yaml | kubectl ${contextFlag} apply -f -`
+    );
+    await KubernetesHelper.labelNamespaceForDataplaneMode(targetNamespace, dataplaneMode, context, {
+      quiet,
+    });
+    await CommandRunner.exec(`kubectl ${contextFlag} apply -f -`, {
+      input: resources.map(r => yaml.dump(r, { lineWidth: -1 })).join('---\n'),
+    });
+  }
+
+  /**
+   * Remove a loaded application's manifests from one cluster.
+   */
+  static async removeApplication({ resources, context = null }) {
+    const contextFlag = context ? `--context=${context}` : '';
+    await CommandRunner.exec(`kubectl ${contextFlag} delete -f - --ignore-not-found=true`, {
+      input: resources.map(r => yaml.dump(r, { lineWidth: -1 })).join('---\n'),
+    });
+  }
+
+  /**
+   * Deploy an application
+   */
+  static async deployApplication(
+    appName,
+    namespace = null,
+    clusterContexts = null,
+    templateContext = null,
+    dataplaneMode = 'ambient'
+  ) {
+    const { resources, targetNamespace } = await this.loadApplication(
+      appName,
+      namespace,
+      templateContext
+    );
     const contexts = clusterContexts && clusterContexts.length > 0 ? clusterContexts : [null];
 
     for (const clusterInfo of contexts) {
@@ -424,30 +469,7 @@ export class UseCaseManager {
       const contextDisplay = context || 'current context';
 
       Logger.info(`Deploying application '${appName}' to ${contextDisplay}...`);
-
-      // Ensure namespace exists and is labeled for the requested dataplane mode
-      const contextFlag = context ? `--context=${context}` : '';
-      await CommandRunner.exec(
-        `kubectl ${contextFlag} create namespace ${targetNamespace} --dry-run=client -o yaml | kubectl ${contextFlag} apply -f -`
-      );
-      await KubernetesHelper.labelNamespaceForDataplaneMode(
-        targetNamespace,
-        dataplaneMode,
-        context
-      );
-
-      // Apply each resource
-      for (const resource of resources) {
-        const yamlContent = yaml.dump(resource, { lineWidth: -1 });
-        const tempFile = join(tmpdir(), `mesh-app-${Date.now()}.yaml`);
-        writeFileSync(tempFile, yamlContent);
-        try {
-          await CommandRunner.exec(`kubectl ${contextFlag} apply -f ${tempFile}`);
-        } finally {
-          unlinkSync(tempFile);
-        }
-      }
-
+      await this.installApplication({ resources, targetNamespace, context, dataplaneMode });
       Logger.success(`Application '${appName}' deployed to ${contextDisplay}`);
     }
   }
@@ -478,7 +500,7 @@ export class UseCaseManager {
   /**
    * Delete an application namespace from a cluster context.
    */
-  static async deleteApplicationNamespace(namespace, context = null) {
+  static async deleteApplicationNamespace(namespace, context = null, { quiet = false } = {}) {
     if (!namespace || this.PROTECTED_NAMESPACES.has(namespace)) {
       return;
     }
@@ -486,11 +508,11 @@ export class UseCaseManager {
     const contextFlag = context ? `--context=${context}` : '';
     const contextDisplay = context || 'current context';
 
-    Logger.info(`Deleting namespace '${namespace}' from ${contextDisplay}...`);
+    if (!quiet) Logger.info(`Deleting namespace '${namespace}' from ${contextDisplay}...`);
     await CommandRunner.exec(
       `kubectl ${contextFlag} delete namespace ${namespace} --ignore-not-found=true`
     );
-    Logger.success(`Namespace '${namespace}' deleted from ${contextDisplay}`);
+    if (!quiet) Logger.success(`Namespace '${namespace}' deleted from ${contextDisplay}`);
   }
 
   /**
@@ -881,22 +903,8 @@ export class UseCaseManager {
                   if (resource?.metadata) resource.metadata.namespace = appNamespace;
                 }
               }
-              const tempFile = join(tmpdir(), `mesh-cleanup-${Date.now()}.yaml`);
-              writeFileSync(
-                tempFile,
-                resources.map(r => yaml.dump(r, { lineWidth: -1 })).join('---\n')
-              );
-              try {
-                for (const clusterInfo of contexts) {
-                  const contextFlag = clusterInfo?.context
-                    ? `--context=${clusterInfo.context}`
-                    : '';
-                  await CommandRunner.exec(
-                    `kubectl ${contextFlag} delete -f ${tempFile} --ignore-not-found=true`
-                  );
-                }
-              } finally {
-                unlinkSync(tempFile);
+              for (const clusterInfo of contexts) {
+                await this.removeApplication({ resources, context: clusterInfo?.context || null });
               }
               Logger.success(`Application '${appNameToClean}' cleaned up`);
 

@@ -1,10 +1,9 @@
 import yaml from 'js-yaml';
-import { readFile, writeFile, unlink } from 'fs/promises';
+import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { tmpdir } from 'os';
-import { Logger, SpinnerLogger, KubernetesHelper, CommandRunner } from './common.js';
+import { Logger, SpinnerLogger, KubernetesHelper, CommandRunner, recordSteps } from './common.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -26,9 +25,8 @@ export class Feature {
     this.clusterContexts = config.clusterContexts || null;
     // Spinner for coordinated logging
     this.spinner = null;
-    // Dry run mode
+    // Set while planning for a runbook: logging is muted (see FeatureManager.plan)
     this.dryRun = !!config.dryRun;
-    this._dryRunYaml = this.dryRun ? [] : undefined;
   }
 
   /**
@@ -58,6 +56,20 @@ export class Feature {
    */
   envVars() {
     return [];
+  }
+
+  /**
+   * What the runbook shows for deploying this feature. Defaults to running deploy() with every
+   * command and manifest recorded instead of executed. Override when deploy() does work a
+   * recording can't capture (local files, ssh, downloads) and record the equivalent steps by hand.
+   */
+  async runbookDeploy() {
+    return this.deploy();
+  }
+
+  /** What the runbook shows for cleaning up this feature; see runbookDeploy(). */
+  async runbookCleanup() {
+    return this.cleanup();
   }
 
   /**
@@ -94,19 +106,11 @@ export class Feature {
    * Helper: Apply Kubernetes resource YAML
    */
   async applyYaml(yamlContent, context = null) {
-    const tempFile = join(tmpdir(), `mesh-feature-${Date.now()}.yaml`);
     try {
-      await writeFile(tempFile, yamlContent, 'utf8');
       const contextFlag = context ? `--context=${context}` : '';
-      await CommandRunner.exec(`kubectl ${contextFlag} apply -f ${tempFile}`);
+      await CommandRunner.exec(`kubectl ${contextFlag} apply -f -`, { input: yamlContent });
     } catch (error) {
       throw new Error(`Failed to apply YAML: ${error.message}`);
-    } finally {
-      try {
-        await unlink(tempFile);
-      } catch {
-        // Ignore cleanup errors
-      }
     }
   }
 
@@ -114,12 +118,7 @@ export class Feature {
    * Helper: Apply Kubernetes resource object
    */
   async applyResource(resource, context = null) {
-    const yamlContent = yaml.dump(resource, { lineWidth: -1, indent: 2 });
-    if (this.dryRun && this._dryRunYaml) {
-      this._dryRunYaml.push(yamlContent);
-      return;
-    }
-    await this.applyYaml(yamlContent, context);
+    await this.applyYaml(yaml.dump(resource, { lineWidth: -1, indent: 2 }), context);
   }
 
   /**
@@ -340,7 +339,7 @@ export class FeatureManager {
   /**
    * Deploy a feature
    */
-  static async deploy(name, config = {}, options = {}) {
+  static async deploy(name, config = {}) {
     const FeatureClass = this.get(name);
 
     if (!FeatureClass) {
@@ -353,21 +352,12 @@ export class FeatureManager {
       ...config,
     };
 
-    if (options.dryRun) {
-      finalConfig.dryRun = true;
-    }
-
     const feature = new FeatureClass(name, finalConfig);
     const spinner = new SpinnerLogger();
 
     try {
-      if (!options.dryRun && !feature.validate()) {
+      if (!feature.validate()) {
         throw new Error(`Invalid configuration for feature '${name}'`);
-      }
-
-      if (options.dryRun) {
-        await feature.deploy();
-        return feature._dryRunYaml || [];
       }
 
       const namespaceMsg =
@@ -418,6 +408,30 @@ export class FeatureManager {
       spinner.fail(`Failed to clean up feature '${name}'`);
       throw error;
     }
+  }
+
+  /**
+   * The steps a feature's deploy or cleanup would run, recorded without touching any cluster.
+   * @param {string} name - Feature name
+   * @param {Object} [config] - Feature config, with clusterContexts already resolved
+   * @param {{ cleanup?: boolean, namespace?: string }} [options] - `namespace` is the use
+   *   case's default namespace
+   * @returns {Promise<Array<{type: 'shell', command: string} | {type: 'manifest', yaml: string, context: string|null}>>}
+   */
+  static async plan(name, config = {}, { cleanup = false, namespace = DEFAULT_NAMESPACE } = {}) {
+    const FeatureClass = this.get(name);
+    if (!FeatureClass) throw new Error(`Feature '${name}' is not registered`);
+
+    const isAddon = FeatureClass.prototype instanceof AddonFeature;
+    const feature = new FeatureClass(name, {
+      ...(isAddon ? {} : { namespace }),
+      ...config,
+      dryRun: true,
+    });
+    if (!cleanup && !feature.validate()) {
+      throw new Error(`Invalid configuration for feature '${name}'`);
+    }
+    return recordSteps(() => (cleanup ? feature.runbookCleanup() : feature.runbookDeploy()));
   }
 
   /**
