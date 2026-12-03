@@ -1,7 +1,7 @@
 // src/lib/runbook-html.js
 import { Marked } from 'marked';
 import { HeadingSlugger, scanHeadings, slugify } from './runbook.js';
-import { usecaseTitle } from './runbook-adapters/usecase.js';
+import { formatDescription, usecaseName } from './runbook-adapters/usecase.js';
 
 const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
 const HLJS_JS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js';
@@ -410,7 +410,7 @@ function _renderHero(selection, marked) {
   const description = usecase.metadata?.description;
   const diagram = usecase.spec?.diagram;
 
-  const descriptionHtml = description ? marked.parse(description) : '';
+  const descriptionHtml = description ? marked.parse(formatDescription(description)) : '';
   const diagramHtml = diagram
     ? `<pre class="mermaid">${_escapeMermaid(
         diagram
@@ -421,7 +421,7 @@ function _renderHero(selection, marked) {
     : '';
 
   return `<header class="hero">
-<h2>${_escapeHtml(usecaseTitle(usecase))}</h2>
+<h2>${_escapeHtml(usecaseName(usecase))}</h2>
 ${descriptionHtml}
 ${diagramHtml}
 </header>`;

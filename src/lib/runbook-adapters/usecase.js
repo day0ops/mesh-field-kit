@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { dump as yamlDump } from 'js-yaml';
 import { resolveRunbookTemplates } from './template-vars.js';
 import { manifestBlock } from './manifest.js';
+import { codifyProse } from './codify.js';
 import { FeatureManager } from '../../../features/index.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
 
@@ -33,7 +34,7 @@ export class UseCaseAdapter {
     let subIndex = 1;
 
     for (const usecase of usecases) {
-      const heading = `### Lab ${labNum}.${subIndex} — ${usecaseTitle(usecase)}`;
+      const heading = `### Lab ${labNum}.${subIndex} — ${usecaseName(usecase)}`;
       const content = this._renderUsecase(usecase, options);
       sections.push(`${heading}\n\n${content}`);
       subIndex++;
@@ -48,7 +49,7 @@ export class UseCaseAdapter {
 
     const options = _runbookOptions(selection);
     return usecases.map((usecase, i) => {
-      const heading = `### Lab ${labNum}.${startIndex + i} — ${usecaseTitle(usecase)} Cleanup`;
+      const heading = `### Lab ${labNum}.${startIndex + i} — ${usecaseName(usecase)} Cleanup`;
       return `${heading}\n\n${this._renderCleanupSteps(usecase, options)}`;
     });
   }
@@ -65,7 +66,7 @@ export class UseCaseAdapter {
         const FeatureClass = FEATURE_BUILDERS[feature.name];
 
         if (feature.description) {
-          lines.push(`**${feature.description}** (\`${feature.name}\`)`);
+          lines.push(`**${codifyProse(feature.description)}** (\`${feature.name}\`)`);
         } else {
           lines.push(`**${feature.name}**`);
         }
@@ -127,7 +128,7 @@ export class UseCaseAdapter {
     const lines = [];
 
     if (usecase.metadata.description) {
-      lines.push(usecase.metadata.description);
+      lines.push(formatDescription(usecase.metadata.description));
       lines.push('');
     }
 
@@ -167,7 +168,7 @@ export class UseCaseAdapter {
         const FeatureClass = FEATURE_BUILDERS[feature.name];
 
         if (feature.description) {
-          lines.push(`**${feature.description}** (\`${feature.name}\`)`);
+          lines.push(`**${codifyProse(feature.description)}** (\`${feature.name}\`)`);
           lines.push('');
         } else {
           lines.push(`**${feature.name}**`);
@@ -203,10 +204,26 @@ export class UseCaseAdapter {
   }
 }
 
-export function usecaseTitle(usecase) {
-  return usecase.metadata.description
-    ? usecase.metadata.description.split('\n')[0].trim().replace(/\.$/, '')
-    : usecaseName(usecase);
+/**
+ * Description text as runbook markdown. Descriptions are YAML free text: one paragraph, often
+ * followed by a "- " list and a closing paragraph, so blank lines are added where markdown needs
+ * them to keep those apart, and code-like tokens are wrapped in backticks.
+ * @param {string} description
+ * @returns {string}
+ */
+export function formatDescription(description) {
+  const out = [];
+  let prev = '';
+  const lines = description.trim().replaceAll('{{cluster.name}}', '<cluster-name>').split('\n');
+  for (const line of lines) {
+    const startsList = /^- /.test(line);
+    const inList = /^(- |\s)/.test(prev);
+    const endsList = /^\S/.test(line) && !startsList && inList;
+    if ((startsList && prev && !inList) || endsList) out.push('');
+    out.push(line);
+    prev = line;
+  }
+  return codifyProse(out.join('\n'));
 }
 
 export function usecaseName(usecase) {
