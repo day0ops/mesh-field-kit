@@ -1,6 +1,7 @@
 // src/lib/runbook-adapters/addon.js
 import { fileURLToPath } from 'url';
 import path from 'path';
+import { resolveRunbookTemplates } from './template-vars.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -79,8 +80,10 @@ export class AddonAdapter {
   }
 
   async _iterateAddons(selection) {
-    const { profile, infraProfile } = selection;
+    const { profile, infraProfile, environment } = selection;
     const result = [];
+    const resolve = (addon, clusterName) =>
+      resolveRunbookTemplates(addon, { env: environment, clusterName });
 
     // A "global" addon (e.g. cilium, cert-manager) is part of every cluster's own addon
     // set (see ConfigResolver.resolveForCluster) — it installs once per cluster, not once
@@ -90,10 +93,10 @@ export class AddonAdapter {
     for (const addon of profile.spec.addons?.global || []) {
       const sidecar = await this._loadSidecar(addon.name);
       if (clusterNames.length === 0) {
-        result.push({ addon, clusterName: 'global', sidecar });
+        result.push({ addon: resolve(addon, 'global'), clusterName: 'global', sidecar });
       } else {
         for (const clusterName of clusterNames) {
-          result.push({ addon, clusterName, sidecar });
+          result.push({ addon: resolve(addon, clusterName), clusterName, sidecar });
         }
       }
     }
@@ -101,7 +104,11 @@ export class AddonAdapter {
     for (const clusterDef of profile.spec.addons?.clusters || []) {
       for (const addon of clusterDef.addons || []) {
         const sidecar = await this._loadSidecar(addon.name);
-        result.push({ addon, clusterName: clusterDef.name, sidecar });
+        result.push({
+          addon: resolve(addon, clusterDef.name),
+          clusterName: clusterDef.name,
+          sidecar,
+        });
       }
     }
 

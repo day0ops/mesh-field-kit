@@ -51,7 +51,7 @@ export const TemplateResolver = {
    * If the entire string is one {{...}} token, returns the raw resolved value
    * (preserving arrays/objects). Otherwise returns a string with tokens replaced.
    */
-  resolveString(str, context) {
+  resolveString(str, context, { warn = true } = {}) {
     if (typeof str !== 'string') return str;
 
     // Full-value token: entire string is a single {{...}} — return raw value to preserve type
@@ -59,7 +59,7 @@ export const TemplateResolver = {
     if (fullMatch) {
       const value = resolvePath(context, fullMatch[1].trim());
       if (value === undefined) {
-        Logger.warn(`Unresolved template variable: ${str}`);
+        if (warn) Logger.warn(`Unresolved template variable: ${str}`);
         return str;
       }
       return value;
@@ -68,7 +68,7 @@ export const TemplateResolver = {
     return str.replace(TEMPLATE_REGEX, (match, path) => {
       const value = resolvePath(context, path.trim());
       if (value === undefined) {
-        Logger.warn(`Unresolved template variable: ${match}`);
+        if (warn) Logger.warn(`Unresolved template variable: ${match}`);
         return match;
       }
       return value;
@@ -77,10 +77,11 @@ export const TemplateResolver = {
 
   /**
    * Recursively resolve all template strings in a values object.
+   * Pass { warn: false } to leave unresolvable tokens in place without logging.
    */
-  resolveValues(values, context) {
+  resolveValues(values, context, options = {}) {
     if (!values) return values;
-    return resolveDeep(values, context);
+    return resolveDeep(values, context, options);
   },
 };
 
@@ -102,19 +103,19 @@ function resolvePath(obj, path) {
   return current;
 }
 
-function resolveDeep(value, context) {
+function resolveDeep(value, context, options) {
   if (typeof value === 'string') {
-    return TemplateResolver.resolveString(value, context);
+    return TemplateResolver.resolveString(value, context, options);
   }
 
   if (Array.isArray(value)) {
-    return value.map(item => resolveDeep(item, context));
+    return value.map(item => resolveDeep(item, context, options));
   }
 
   if (value && typeof value === 'object') {
     const result = {};
     for (const [k, v] of Object.entries(value)) {
-      result[k] = resolveDeep(v, context);
+      result[k] = resolveDeep(v, context, options);
     }
     return result;
   }
