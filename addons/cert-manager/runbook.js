@@ -1,4 +1,5 @@
 // addons/cert-manager/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // tpl: return v if it's a real value (not an unresolved {{...}} template), otherwise fb
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
@@ -29,7 +30,7 @@ export function envExportsFor(addonCfg, _profile, env) {
 export async function generate(_subIndex, addonCfg, clusterName, _profile, env) {
   const ns = addonCfg.namespace || 'cert-manager';
   const letsencrypt = addonCfg.config?.letsencrypt;
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   const selfSignedIssuer = `
 
@@ -93,7 +94,7 @@ ${clusterIssuer}`;
 
 export function cleanup(addonCfg, clusterName) {
   const ns = addonCfg.namespace || 'cert-manager';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall cert-manager -n ${ns} --kube-context=${ctx}
 \`\`\``;

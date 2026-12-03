@@ -2,6 +2,7 @@
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -161,7 +162,7 @@ export async function generate(_subIndex, addonCfg, clusterName, profile, env) {
   ]);
 
   const ns = addonCfg.namespace || 'keycloak';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const cfg = addonCfg.config || {};
   const hostname = tpl(cfg.hostname, env.spec.domains?.core?.keycloak) || 'keycloak.example.com';
   const protocol = tpl(cfg.protocol, null) || 'https';
@@ -530,7 +531,7 @@ export async function cleanup(addonCfg, clusterName) {
   ]);
   const cfg = addonCfg.config || {};
   const ns = addonCfg.namespace || 'keycloak';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const keycloakVersion = addonCfg.version || cfg.version || DEFAULT_KEYCLOAK_VERSION;
   const fill = raw =>
     fillTemplates(raw, {

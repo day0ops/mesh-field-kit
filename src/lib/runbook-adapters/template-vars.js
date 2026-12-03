@@ -1,5 +1,6 @@
 // src/lib/runbook-adapters/template-vars.js
 import { TemplateResolver } from '../template-resolver.js';
+import { contextVar } from './context-var.js';
 
 const INFRA_CONTEXT_TOKEN = /\{\{\s*infra\.clusters\.([\w-]+)\.context\s*\}\}/g;
 const INFRA_VM_TOKEN = /\{\{\s*infra\.vms\.([\w-]+)\.(\w+)\s*\}\}/g;
@@ -32,7 +33,7 @@ export function vmVarName(vm, field) {
 function _mapInfraTokens(value) {
   if (typeof value === 'string') {
     return value
-      .replace(INFRA_CONTEXT_TOKEN, (_, cluster) => `$${_shellName(cluster)}_CONTEXT`)
+      .replace(INFRA_CONTEXT_TOKEN, (_, cluster) => contextVar(cluster))
       .replace(INFRA_VM_TOKEN, (_, vm, field) => `\${${vmVarName(vm, field)}}`);
   }
   if (Array.isArray(value)) return value.map(_mapInfraTokens);
@@ -40,8 +41,4 @@ function _mapInfraTokens(value) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, _mapInfraTokens(v)]));
   }
   return value;
-}
-
-function _shellName(name) {
-  return name.replace(/\W/g, '_').toUpperCase();
 }

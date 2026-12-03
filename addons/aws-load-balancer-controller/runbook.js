@@ -1,4 +1,5 @@
 // addons/aws-load-balancer-controller/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // Profile addon entries nest their fields under `config:` (flattened onto the addon by
 // the real installer before use - see installer.js#installAddons). The runbook pipeline
@@ -29,7 +30,7 @@ export function envExportsFor(addonCfg, _profile, _env) {
 export async function generate(_subIndex, addonCfg, clusterName, _profile, _env) {
   const cfg = flatten(addonCfg);
   const ns = cfg.namespace || 'kube-system';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   const clusterNameValue = tpl(cfg.clusterName, '<eks-cluster-name>');
   const roleArn = tpl(cfg.serviceAccountRoleArn, '<alb-controller-irsa-role-arn>');
@@ -63,7 +64,7 @@ helm upgrade --install aws-load-balancer-controller eks/aws-load-balancer-contro
 export function cleanup(addonCfg, clusterName) {
   const cfg = flatten(addonCfg);
   const ns = cfg.namespace || 'kube-system';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall aws-load-balancer-controller -n ${ns} --kube-context ${ctx}
 \`\`\``;

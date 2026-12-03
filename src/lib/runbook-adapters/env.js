@@ -1,4 +1,5 @@
 // src/lib/runbook-adapters/env.js
+import { contextVarName } from './context-var.js';
 
 export class EnvAdapter {
   envVars(_selection) {
@@ -43,7 +44,7 @@ export class EnvAdapter {
     if (clusters.length > 0) {
       const prevLab = labNum - 1;
       const ctxLines = clusters
-        .map(c => `export ${c.name.toUpperCase()}_CONTEXT="<your-${c.name}-context>"`)
+        .map(c => `export ${contextVarName(c.name)}="<your-${c.name}-context>"`)
         .join('\n');
       contextSection = `
 ### Cluster Contexts

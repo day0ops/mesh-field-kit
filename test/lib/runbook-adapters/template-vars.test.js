@@ -55,3 +55,9 @@ test('leaves other infra tokens intact without warning', () => {
 test('returns falsy input as is', () => {
   expect(resolveRunbookTemplates(undefined, { env })).toBeUndefined();
 });
+
+test('maps a hyphenated cluster context to a valid shell variable', () => {
+  expect(resolveRunbookTemplates('{{infra.clusters.rosa-cluster.context}}', { env })).toBe(
+    '$ROSA_CLUSTER_CONTEXT'
+  );
+});

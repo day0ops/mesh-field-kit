@@ -1,4 +1,5 @@
 // addons/openshift-scc/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // Profile addon entries nest their fields under `config:` (flattened onto the addon by
 // the real installer before use - see installer.js#installAddons). The runbook pipeline
@@ -21,7 +22,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, _env)
   const cfg = flatten(addonCfg);
   const ns = cfg.namespace || 'kube-system';
   const scc = cfg.scc || 'privileged';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   let grantStep = `Grant the ${scc} SecurityContextConstraint to every ServiceAccount in **${ns}** on the **${clusterName}** cluster - required for Istio ambient's istio-cni/ztunnel node agents on OpenShift/ROSA.
 
@@ -63,7 +64,7 @@ export function cleanup(addonCfg, clusterName) {
   const cfg = flatten(addonCfg);
   const ns = cfg.namespace || 'kube-system';
   const scc = cfg.scc || 'privileged';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 oc --context=${ctx} adm policy remove-scc-from-group ${scc} system:serviceaccounts:${ns}
 \`\`\``;

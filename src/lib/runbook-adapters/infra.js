@@ -1,4 +1,5 @@
 // src/lib/runbook-adapters/infra.js
+import { contextVarName } from './context-var.js';
 
 export class InfraAdapter {
   envVars(selection) {
@@ -177,7 +178,7 @@ eks_max_nodes       = ${settings.nodes?.max ?? desiredNodes + 2}${dnsVars}`
     const contextExports = clusters
       .map(
         (c, i) =>
-          `export ${c.name.toUpperCase()}_CONTEXT="$(terraform -chdir=${envDir} output -json eks_kubeconfig_context | jq -r '.[${i}]')"`
+          `export ${contextVarName(c.name)}="$(terraform -chdir=${envDir} output -json eks_kubeconfig_context | jq -r '.[${i}]')"`
       )
       .join('\n');
 

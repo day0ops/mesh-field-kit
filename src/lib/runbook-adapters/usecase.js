@@ -8,6 +8,7 @@ import { manifestBlock } from './manifest.js';
 import { codifyProse } from './codify.js';
 import { FeatureManager } from '../../../features/index.js';
 import { IngressHttpRouteFeature } from '../../../features/traffic-management/ingress-httproute/index.js';
+import { contextVar } from './context-var.js';
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -80,7 +81,7 @@ export class UseCaseAdapter {
           const targets = clusterNames.length ? clusterNames : [null];
           const cmds = [];
           for (const clusterName of targets) {
-            const ctxFlag = clusterName ? `--context $${clusterName.toUpperCase()}_CONTEXT ` : '';
+            const ctxFlag = clusterName ? `--context ${contextVar(clusterName)} ` : '';
             for (const resource of resources) {
               const kind = (resource.kind || '').toLowerCase();
               const name = resource.metadata?.name;
@@ -182,7 +183,7 @@ export class UseCaseAdapter {
           );
           const targets = clusterNames.length ? clusterNames : [null];
           for (const clusterName of targets) {
-            const ctxFlag = clusterName ? `--context $${clusterName.toUpperCase()}_CONTEXT ` : '';
+            const ctxFlag = clusterName ? `--context ${contextVar(clusterName)} ` : '';
             if (clusterName) lines.push(`Apply on **${clusterName}** cluster:`);
             const docs = resources.map(r => yamlDump(r, { lineWidth: -1, indent: 2 }).trimEnd());
             lines.push(...manifestBlock(docs.join('\n---\n'), { contextFlag: ctxFlag.trim() }));

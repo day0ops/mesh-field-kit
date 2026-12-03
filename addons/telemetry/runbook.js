@@ -5,6 +5,7 @@ import { dirname, join } from 'path';
 import { resolveChartVersions } from './versions.js';
 import { TemplateResolver } from '../../src/lib/template-resolver.js';
 import { nlbSourceRangeAnnotations } from '../../src/lib/common.js';
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 const resolveEnv = (v, env) =>
   TemplateResolver.resolveValues(v, TemplateResolver.buildContext({}, env));
@@ -121,7 +122,7 @@ async function _generateGateway(addonCfg, clusterName, env) {
   ]);
 
   const ns = addonCfg.namespace || 'telemetry';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const soloUiNs = cfg.soloUiNamespace || 'solo-enterprise';
   const storageClass = cfg.storageClass || 'standard';
   const storageSize = cfg.storageSize || '50Gi';
@@ -600,7 +601,7 @@ async function _generateAgent(addonCfg, clusterName, _env) {
 
   const cfg = addonCfg.config || {};
   const ns = addonCfg.namespace || 'telemetry';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   const otelEndpoint =
     cfg.otelGatewayEndpoint || 'opentelemetry-collector-gateway.telemetry.mesh.internal:4317';
   const lokiPushUrl =
@@ -696,7 +697,7 @@ EOF
 export function cleanup(addonCfg, clusterName) {
   const ns = addonCfg.namespace || 'telemetry';
   const cfg = addonCfg.config || {};
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   if (cfg.mode === 'agent') {
     return `\`\`\`bash
 helm uninstall opentelemetry-collector-metrics opentelemetry-collector-logs opentelemetry-collector-traces alloy -n ${ns} --kube-context=${ctx}

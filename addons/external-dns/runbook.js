@@ -1,4 +1,5 @@
 // addons/external-dns/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 // tpl: return v if it's a real value (not an unresolved {{...}} template), otherwise fb
 const tpl = (v, fb) => (v && !/\{\{/.test(v) ? v : fb);
@@ -48,7 +49,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, env) 
   const zoneId = tpl(cfg.zoneId, env.spec.dns?.parentZone?.hostedZoneId || '$DNS_HOSTED_ZONE_ID');
   const txtOwnerId = tpl(cfg.txtOwnerId, null) || '$EXTERNAL_DNS_TXT_OWNER_ID';
   const serviceAccountRoleArn = tpl(addonCfg.serviceAccountRoleArn, '<IAM_ROLE_ARN>');
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   // external-dns helm chart uses 'aws' for the Route53 provider (not 'route53')
   const helmProvider = provider === 'route53' ? 'aws' : provider;
@@ -84,7 +85,7 @@ helm upgrade --install external-dns external-dns/external-dns \\
 
 export function cleanup(addonCfg, clusterName) {
   const ns = addonCfg.namespace || 'external-dns';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall external-dns -n ${ns} --kube-context=${ctx}
 \`\`\``;

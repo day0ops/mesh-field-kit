@@ -1,4 +1,5 @@
 // addons/calico/runbook.js
+import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
 
 export function envVarsFor(_addonCfg, _clusterName) {
   return [];
@@ -22,7 +23,7 @@ export async function generate(_subIndex, addonCfg, clusterName, _profile, _env)
   const mode = addon.mode || 'chaining';
   const chainingTarget = addon.chainingTarget || 'AmazonVPC';
   const kubernetesProvider = addon.kubernetesProvider || 'EKS';
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
 
   const installationValues =
     mode === 'primary'
@@ -48,7 +49,7 @@ helm upgrade --install calico projectcalico/tigera-operator \\
 }
 
 export function cleanup(_addonCfg, clusterName) {
-  const ctx = `$${clusterName.toUpperCase()}_CONTEXT`;
+  const ctx = `${contextVar(clusterName)}`;
   return `\`\`\`bash
 helm uninstall calico -n tigera-operator --kube-context=${ctx}
 \`\`\``;
