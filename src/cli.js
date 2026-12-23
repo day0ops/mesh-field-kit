@@ -291,6 +291,57 @@ cloud
     }
   });
 
+const NODE_SLEEP_COMMANDS = [
+  { action: 'sleep', description: 'Scale EKS worker nodes to zero' },
+  {
+    action: 'wake',
+    description: 'Scale EKS worker nodes back up to the size in the infra profile',
+  },
+];
+
+for (const { action, description } of NODE_SLEEP_COMMANDS) {
+  cloud
+    .command(action)
+    .description(description)
+    .option('-p, --profile <name>', 'Infra profile name')
+    .option('-c, --cluster <name...>', 'Cluster name(s) to target (default: all EKS clusters)')
+    .option('--dry-run', 'Print the AWS CLI commands without running them')
+    .action(async options => {
+      try {
+        let infraName = options.profile;
+
+        if (!infraName) {
+          const profiles = await InfraManager.list();
+          const provisioned = profiles.filter(p => p.provisioned);
+          if (provisioned.length === 0) {
+            Logger.error('No provisioned infrastructure found');
+            process.exit(1);
+          }
+          const choices = provisioned.map(p => ({ name: p.name, value: p.name }));
+          infraName = await Prompts.select(`Select infrastructure to ${action}:`, choices);
+        }
+
+        const manager = new InfraManager(infraName);
+        await manager.nodeSleep(action, {
+          clusterNames: options.cluster,
+          dryRun: options.dryRun,
+        });
+
+        if (options.dryRun) {
+          Logger.info('Dry run, nothing was changed');
+        } else {
+          Logger.success(`Worker node ${action} requested for: ${infraName}`);
+          if (action === 'wake') {
+            Logger.info('Once the nodes are ready, check the mesh with: mesh base verify');
+          }
+        }
+      } catch (error) {
+        Logger.error(`Failed to ${action} worker nodes: ${error.message}`);
+        process.exit(1);
+      }
+    });
+}
+
 cloud
   .command('env')
   .description('Print path to env.sh or its contents')

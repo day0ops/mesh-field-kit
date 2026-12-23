@@ -3,17 +3,15 @@ import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'fs';
 import { BaseProvisionerRunner } from './base.js';
 import { TerraformRunner, EnvFileWriter } from '../provisioner.js';
-import { Logger } from '../common.js';
+import { CommandRunner, Logger } from '../common.js';
+import { nodeSleepScheduleVars } from '../node-sleep.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const PROJECT_ROOT = join(__dirname, '../../..');
-const ENVIRONMENTS_DIR = join(
-  PROJECT_ROOT,
-  'cloud-provisioner',
-  'terraform-cloud-provisioner',
-  'environments'
-);
+const PROVISIONER_DIR = join(PROJECT_ROOT, 'cloud-provisioner', 'terraform-cloud-provisioner');
+const ENVIRONMENTS_DIR = join(PROVISIONER_DIR, 'environments');
+const NODE_SLEEP_SCRIPT = join(PROVISIONER_DIR, 'scripts', 'eks-node-sleep.sh');
 
 const PROVIDER_CONFIGS = {
   'eks-ipv6': {
@@ -63,6 +61,7 @@ const PROVIDER_CONFIGS = {
         eks_min_nodes: config.minNodes,
         eks_max_nodes: config.maxNodes,
         eks_private_nodes: config.privateNodes ?? false,
+        ...config.nodeSleepVars,
       };
       if (config.team) vars.team = config.team;
       if (config.purpose) vars.purpose = config.purpose;
@@ -326,6 +325,85 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
     await terraform.destroy(this.varFile, this.stateFile, { autoApprove: true, stream: true });
   }
 
+  /**
+   * Scale EKS worker nodes to zero, or back to the profile's configured size, outside the
+   * Terraform-managed schedule. Clusters on other clouds are skipped.
+   *
+   * @param {'sleep'|'wake'} action
+   * @param {object} [options]
+   * @param {string[]} [options.clusterNames] - Clusters to target (default: every EKS cluster)
+   * @param {boolean} [options.dryRun] - Print the AWS CLI commands without running them
+   * @returns {Promise<void>}
+   */
+  async nodeSleep(action, { clusterNames = [], dryRun = false } = {}) {
+    const eksClusters = this.groupClustersByCloud().get('eks') || [];
+    if (eksClusters.length === 0) {
+      throw new Error(
+        `Node sleep is only supported for 'eks' clusters (got '${this.providerType}')`
+      );
+    }
+
+    const eksNames = eksClusters.map(c => c.name);
+    const unknown = clusterNames.filter(name => !eksNames.includes(name));
+    if (unknown.length > 0) {
+      throw new Error(
+        `Unknown cluster or not an EKS cluster: ${unknown.join(', ')}. Must be one of: ${eksNames.join(', ')}`
+      );
+    }
+
+    if (!existsSync(this.stateFile)) {
+      throw new Error(
+        `No terraform state file found for '${this.profileName}'. Provision it first.`
+      );
+    }
+
+    const config = this.resolveConfiguration();
+    const { minNodes, maxNodes, desiredNodes, region } = config.clouds?.eks || config;
+
+    if (action === 'sleep' && minNodes !== 0) {
+      throw new Error(
+        `Cannot sleep '${this.profileName}': nodes.min is ${minNodes}, but AWS does not allow scaling below it. ` +
+          `Set spec.settings.nodes.min: 0 and re-provision.`
+      );
+    }
+
+    if (clusterNames.length === 0) {
+      const skipped = this.clusters.filter(c => !eksClusters.includes(c)).map(c => c.name);
+      if (skipped.length > 0) {
+        this.logWarn(`Skipping clusters without node sleep support: ${skipped.join(', ')}`);
+      }
+    }
+
+    const flags = [];
+    if (action === 'wake') {
+      flags.push('--min', String(minNodes), '--max', String(maxNodes));
+      flags.push('--desired', String(desiredNodes));
+    }
+    if (config.awsProfile) flags.push('--profile', config.awsProfile);
+    if (region) flags.push('--region', region);
+    if (dryRun) flags.push('--dry-run');
+
+    const failures = [];
+    for (const [index, { name }] of eksClusters.entries()) {
+      if (clusterNames.length > 0 && !clusterNames.includes(name)) continue;
+
+      this.logInfo(`${action === 'sleep' ? 'Sleeping' : 'Waking'} worker nodes on ${name}...`);
+      try {
+        // The script reads the environment directory's default state, but state is kept per profile.
+        const result = await CommandRunner.run(
+          NODE_SLEEP_SCRIPT,
+          [this.terraformDir, String(index), action, ...flags],
+          { env: { TF_CLI_ARGS_output: `"-state=${this.stateFile}"` } }
+        );
+        if (result.stdout) this.logInfo(result.stdout);
+      } catch (error) {
+        failures.push(`${name}: ${error.stderr || error.message}`);
+      }
+    }
+
+    if (failures.length > 0) throw new Error(failures.join('\n'));
+  }
+
   ensureDirectories() {
     for (const dir of [this.outputDir, this.tfTemplateDir, this.kubeconfigDir]) {
       if (!existsSync(dir)) {
@@ -418,6 +496,13 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
     const pc = this.providerConfig;
     const nodesCfg = provisioner.nodes || {};
     const desiredNodes = nodesCfg.desired ?? 2;
+    const minNodes = nodesCfg.min ?? Math.max(1, desiredNodes - 1);
+
+    if (provisioner.enable_node_sleep_schedule && this.providerType !== 'eks') {
+      throw new Error(
+        `enable_node_sleep_schedule is only supported for 'eks' clusters (got '${this.providerType}')`
+      );
+    }
 
     return {
       owner: provisioner.owner || process.env.CLUSTER_OWNER,
@@ -429,8 +514,9 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       clusterCount: this.clusters.length,
       desiredNodes,
       nodeType: nodesCfg.type || pc.defaultNodeType,
-      minNodes: nodesCfg.min ?? Math.max(1, desiredNodes - 1),
+      minNodes,
       maxNodes: nodesCfg.max ?? desiredNodes + 2,
+      nodeSleepVars: nodeSleepScheduleVars(provisioner, minNodes),
       privateNodes: nodesCfg.private,
       kubernetesVersion:
         provisioner.kubernetes_version || process.env.KUBERNETES_VERSION || undefined,
@@ -492,14 +578,16 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       const first = clusters[0].provisioner || {};
       const nodesCfg = first.nodes || {};
       const desiredNodes = nodesCfg.desired ?? 2;
+      const minNodes = nodesCfg.min ?? Math.max(1, desiredNodes - 1);
 
       config.clouds[cloud] = {
         count: clusters.length,
         region: first.region || defs.defaultRegion,
         nodeType: nodesCfg.type || defs.defaultNodeType,
         desiredNodes,
-        minNodes: nodesCfg.min ?? Math.max(1, desiredNodes - 1),
+        minNodes,
         maxNodes: nodesCfg.max ?? desiredNodes + 2,
+        nodeSleepVars: cloud === 'eks' ? nodeSleepScheduleVars(first, minNodes) : {},
         clusterName: first.cluster_name || this.profileName,
         clusters,
       };
@@ -567,6 +655,9 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       lines.push(`eks_node_type = ${formatTfValue(eksCloud.nodeType)}`);
       lines.push(`eks_min_nodes = ${eksCloud.minNodes}`);
       lines.push(`eks_max_nodes = ${eksCloud.maxNodes}`);
+      for (const [key, value] of Object.entries(eksCloud.nodeSleepVars)) {
+        lines.push(`${key} = ${formatTfValue(value)}`);
+      }
       lines.push('');
     } else {
       lines.push(`eks_cluster_count = 0`);

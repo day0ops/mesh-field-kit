@@ -1,5 +1,6 @@
 // src/lib/runbook-adapters/infra.js
 import { contextVarName } from './context-var.js';
+import { nodeSleepScheduleVars } from '../node-sleep.js';
 
 export class InfraAdapter {
   envVars(selection) {
@@ -160,6 +161,17 @@ dns_child_zone_name = "${dns.childZone || '<child-zone>'}"`
       : '';
 
     const desiredNodes = settings.nodes?.desired ?? 2;
+    const minNodes = settings.nodes?.min ?? Math.max(1, desiredNodes - 1);
+    const maxNodes = settings.nodes?.max ?? desiredNodes + 2;
+    const supportsNodeSleep = provider === 'eks' && minNodes === 0;
+    const sleepVars = supportsNodeSleep
+      ? Object.entries(nodeSleepScheduleVars(settings, minNodes))
+          .map(([key, value]) => `\n${key} = ${JSON.stringify(value)}`)
+          .join('')
+      : '';
+    const sleepSection = supportsNodeSleep
+      ? this._nodeSleepSection(clusters, envDir, { minNodes, maxNodes, desiredNodes })
+      : '';
     const tfvars = isAws
       ? `owner               = "$CLUSTER_OWNER"
 aws_profile         = "$AWS_PROFILE"
@@ -168,8 +180,8 @@ eks_cluster_name    = "${infraName}"
 eks_cluster_count   = ${clusters.length}
 eks_node_type       = "${settings.nodes?.type || 't3.medium'}"
 eks_nodes           = ${desiredNodes}
-eks_min_nodes       = ${settings.nodes?.min ?? Math.max(1, desiredNodes - 1)}
-eks_max_nodes       = ${settings.nodes?.max ?? desiredNodes + 2}${dnsVars}`
+eks_min_nodes       = ${minNodes}
+eks_max_nodes       = ${maxNodes}${sleepVars}${dnsVars}`
       : null;
     const tfvarsBlock = tfvars
       ? `\`\`\`bash\ncat > ${envDir}/terraform.tfvars <<EOF\n${tfvars}\nEOF\n\`\`\``
@@ -233,6 +245,30 @@ Expected: ${clusters.length} context${clusters.length !== 1 ? 's' : ''} listed (
 
 \`\`\`bash
 ${contextExports}
+\`\`\`${sleepSection}`;
+  }
+
+  _nodeSleepSection(clusters, envDir, { minNodes, maxNodes, desiredNodes }) {
+    const commands = (action, flags = '') =>
+      clusters
+        .map((c, i) => `scripts/eks-node-sleep.sh ${envDir} ${i} ${action}${flags}  # ${c.name}`)
+        .join('\n');
+    const size = ` --min ${minNodes} --max ${maxNodes} --desired ${desiredNodes}`;
+
+    return `
+
+### Sleep and Wake Worker Nodes (Optional)
+
+Scale the worker nodes to zero while the clusters are idle. Control planes, NAT gateways and load balancers keep running and billing.
+
+\`\`\`bash
+${commands('sleep')}
+\`\`\`
+
+Scale them back up:
+
+\`\`\`bash
+${commands('wake', size)}
 \`\`\``;
   }
 
