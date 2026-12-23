@@ -176,6 +176,7 @@ test('InstallAdapter.generate includes cluster linking for multicluster', () => 
   expect(eastBlock).toContain('trustDomain: west.local');
   expect(eastBlock).toContain('address: ${WEST_EW_ADDRESS}');
   expect(md).toContain('export WEST_EW_ADDRESS=$(kubectl --context=$WEST_CONTEXT get svc');
+  expect(md).toContain('dig +trace +short A "${WEST_EW_ADDRESS}"');
 });
 
 test('InstallAdapter.generateCleanupSections uninstalls components in reverse per cluster', () => {

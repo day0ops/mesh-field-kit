@@ -471,12 +471,23 @@ EOF`;
         )
         .join('\n');
 
+      // +trace asks the zone's own nameservers, so the check itself is never cached.
+      const addressChecks = clusters
+        .map(c => `dig +trace +short A "\${${ewAddressVar(c.name)}}" | grep '^A '`)
+        .join('\n');
+
       sections.push(`### Link Clusters (Helm Peering)
 
 Get the east-west gateway address of each cluster:
 
 \`\`\`bash
 ${addressExports}
+\`\`\`
+
+If the addresses are hostnames, wait until this prints an IP address for each one. Linking earlier can make istiod cache a failed lookup and delay peering by several minutes:
+
+\`\`\`bash
+${addressChecks}
 \`\`\`
 
 Point each cluster at its peers:

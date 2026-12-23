@@ -10,6 +10,7 @@
  */
 
 import { CommandRunner, Logger, BoxedOutput } from './common.js';
+import { DnsHelper } from './dns.js';
 import { IstioctlHelper } from './istioctl.js';
 import { buildRemotePeerGateway } from './resources/index.js';
 import yaml from 'js-yaml';
@@ -689,6 +690,7 @@ export class ClusterLinker {
       : await this.#getLBAddress(cluster, ns, svc);
 
     const addressType = this.#detectAddressType(address);
+    if (addressType === 'Hostname') await DnsHelper.waitUntilPublished(address);
 
     const region =
       cluster.region ?? (await this.#detectNodeLabel(cluster, 'topology.kubernetes.io/region'));
