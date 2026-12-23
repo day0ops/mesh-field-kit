@@ -4,18 +4,19 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 
 ## Infra Profiles
 
-| Profile                   | Provider         | Clusters                                    |
-| ------------------------- | ---------------- | ------------------------------------------- |
-| `eks-single-cluster`      | EKS              | 1                                           |
-| `eks-single-cluster-ipv6` | EKS IPv6         | 1                                           |
-| `eks-multi-cluster`       | EKS              | 2 (east, west)                              |
-| `eks-multi-cluster-ipv6`  | EKS IPv6         | 2 (east, west)                              |
-| `gke-single-cluster`      | GKE              | 1                                           |
-| `gke-multi-cluster`       | GKE              | 2 (east, west)                              |
-| `aks-single-cluster`      | AKS              | 1                                           |
-| `aks-multi-cluster`       | AKS              | 2 (east, west)                              |
-| `hybrid-multi-cloud`      | EKS + GKE + AKS  | 3 (mgmt on EKS, workload on GKE + AKS)      |
-| `rosa-eks-multi-cluster`  | ROSA (HCP) + EKS | 2 (rosa-cluster mgmt, eks-cluster workload) |
+| Profile                         | Provider         | Clusters                                    |
+| ------------------------------- | ---------------- | ------------------------------------------- |
+| `eks-single-cluster`            | EKS              | 1                                           |
+| `eks-single-cluster-ipv6`       | EKS IPv6         | 1                                           |
+| `eks-multi-cluster`             | EKS              | 2 (east, west)                              |
+| `eks-multi-cluster-vpc-peering` | EKS              | 2 (east, west), peered VPCs                 |
+| `eks-multi-cluster-ipv6`        | EKS IPv6         | 2 (east, west)                              |
+| `gke-single-cluster`            | GKE              | 1                                           |
+| `gke-multi-cluster`             | GKE              | 2 (east, west)                              |
+| `aks-single-cluster`            | AKS              | 1                                           |
+| `aks-multi-cluster`             | AKS              | 2 (east, west)                              |
+| `hybrid-multi-cloud`            | EKS + GKE + AKS  | 3 (mgmt on EKS, workload on GKE + AKS)      |
+| `rosa-eks-multi-cluster`        | ROSA (HCP) + EKS | 2 (rosa-cluster mgmt, eks-cluster workload) |
 
 ## Installation Profiles
 
@@ -28,6 +29,7 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 | `eks-single-cluster-mesh-sidecar`              | Single-cluster classic sidecar mesh (no ambient components)                                                            |
 | `eks-multi-cluster-peering-with-istio-ingress` | Multi-cluster ambient mesh, helm-based peering, Istio's built-in ingress gateway                                       |
 | `eks-multi-cluster-peering-with-kgateway`      | Multi-cluster ambient mesh, helm-based peering, kgateway ingress, Keycloak OIDC                                        |
+| `eks-multi-cluster-nodeport-peering`           | Multi-cluster ambient mesh, helm-based peering over east-west gateway NodePorts, Istio's built-in ingress gateway      |
 | `eks-multi-cluster-auto-peering-operator`      | Multi-cluster ambient mesh installed and peered via the Solo operator, kgateway ingress                                |
 | `rosa-eks-ambient-peering`                     | Multi-cluster ambient mesh, ROSA + EKS, helm-based Solo peering, SPIRE, managed telemetry, Solo UI behind a public NLB |
 
@@ -154,11 +156,12 @@ settings:
   node_sleep_timezone: Pacific/Auckland
 ```
 
-The schedule is enabled on `eks-multi-cluster` and `eks-single-cluster`. To keep a cluster up past the sleep time, disable it and re-provision, or run `wake` afterwards.
+The schedule is enabled on `eks-multi-cluster`, `eks-multi-cluster-vpc-peering` and `eks-single-cluster`. To keep a cluster up past the sleep time, disable it and re-provision, or run `wake` afterwards.
 
 - Only worker nodes stop. Control planes, NAT gateways, load balancers and VMs keep billing.
 - `nodes.desired` only sets the initial size. After changing it, re-provision and then run `wake` to resize a running cluster.
 - `wake` returns once AWS accepts the change. Run `mesh base verify` when the nodes are ready.
+- Woken nodes get new IPs. With `eks-multi-cluster-nodeport-peering`, rerun `mesh base install` to refresh the peer links, which each hold one node IP.
 
 ### Use cases — Manage use cases
 

@@ -169,6 +169,8 @@ dns_child_zone_name = "${dns.childZone || '<child-zone>'}"`
           .map(([key, value]) => `\n${key} = ${JSON.stringify(value)}`)
           .join('')
       : '';
+    const peeringVar =
+      provider === 'eks' && settings.enable_vpc_peering ? '\nenable_vpc_peering  = true' : '';
     const sleepSection = supportsNodeSleep
       ? this._nodeSleepSection(clusters, envDir, { minNodes, maxNodes, desiredNodes })
       : '';
@@ -181,7 +183,7 @@ eks_cluster_count   = ${clusters.length}
 eks_node_type       = "${settings.nodes?.type || 't3.medium'}"
 eks_nodes           = ${desiredNodes}
 eks_min_nodes       = ${minNodes}
-eks_max_nodes       = ${maxNodes}${sleepVars}${dnsVars}`
+eks_max_nodes       = ${maxNodes}${peeringVar}${sleepVars}${dnsVars}`
       : null;
     const tfvarsBlock = tfvars
       ? `\`\`\`bash\ncat > ${envDir}/terraform.tfvars <<EOF\n${tfvars}\nEOF\n\`\`\``
