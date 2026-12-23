@@ -179,6 +179,19 @@ test('InstallAdapter.generate includes cluster linking for multicluster', () => 
   expect(md).toContain('dig +trace +short A "${WEST_EW_ADDRESS}"');
 });
 
+test('InstallAdapter.generate links NodePort gateways by node address and xDS NodePort', () => {
+  const selection = structuredClone(multiClusterSelection);
+  selection.profile.spec.mesh.components.find(
+    c => c.name === 'peering-eastwest'
+  ).values.eastwest.serviceType = 'NodePort';
+  const md = new InstallAdapter().generate(4, selection);
+  const eastBlock = md.split('# peering-remote on east')[1].split('# peering-remote on west')[0];
+  expect(eastBlock).toContain('nodeport: ${WEST_XDS_NODEPORT}');
+  expect(md).toContain('export WEST_XDS_NODEPORT=$(kubectl --context=$WEST_CONTEXT get svc');
+  expect(md).not.toContain('loadBalancer.ingress');
+  expect(md).not.toContain('dig +trace');
+});
+
 test('InstallAdapter.generateCleanupSections uninstalls components in reverse per cluster', () => {
   const adapter = new InstallAdapter();
   const sections = adapter.generateCleanupSections(9, multiClusterSelection, 1);

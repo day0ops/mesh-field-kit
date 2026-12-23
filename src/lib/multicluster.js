@@ -516,6 +516,7 @@ function deepMerge(target, source) {
 
 // ── ClusterLinker ─────────────────────────────────────────────────────────────
 
+const XDS_PORT = 15012;
 const EW_GATEWAY_POLL_INTERVAL_MS = 10000;
 const EW_GATEWAY_POLL_MAX = 36; // 6 minutes
 
@@ -661,7 +662,7 @@ export class ClusterLinker {
       clusters.map(async cluster => {
         const info = await this.#discoverPeerInfo(cluster);
         Logger.info(
-          `  ${cluster.name}: ${info.address} (${info.addressType}, ${info.preferredDataplaneServiceType})` +
+          `  ${cluster.name}: ${info.address}:${info.xdsPort} (${info.addressType}, ${info.preferredDataplaneServiceType})` +
             (info.region ? `, region=${info.region}` : '') +
             (info.zone ? `, zone=${info.zone}` : '')
         );
@@ -685,9 +686,9 @@ export class ClusterLinker {
     const isNodePort = svcType === 'NodePort';
     const preferredDataplaneServiceType = isNodePort ? 'nodeport' : 'loadbalancer';
 
-    const address = isNodePort
+    const { address, xdsPort } = isNodePort
       ? await this.#getNodePortAddress(cluster, ns, svc)
-      : await this.#getLBAddress(cluster, ns, svc);
+      : { address: await this.#getLBAddress(cluster, ns, svc), xdsPort: XDS_PORT };
 
     const addressType = this.#detectAddressType(address);
     if (addressType === 'Hostname') await DnsHelper.waitUntilPublished(address);
@@ -697,7 +698,7 @@ export class ClusterLinker {
     const zone =
       cluster.zone ?? (await this.#detectNodeLabel(cluster, 'topology.kubernetes.io/zone'));
 
-    return { address, addressType, preferredDataplaneServiceType, region, zone };
+    return { address, addressType, xdsPort, preferredDataplaneServiceType, region, zone };
   }
 
   async #getLBAddress(cluster, ns, svc) {
@@ -719,26 +720,27 @@ export class ClusterLinker {
     throw new Error(`Timed out waiting for east-west gateway LB address on ${cluster.name}`);
   }
 
-  async #getNodePortAddress(cluster, _ns, _svc) {
+  // Remote peers accept one address, so use a node that is known to run the gateway.
+  async #getNodePortAddress(cluster, ns, svc) {
     const ctx = cluster.context ? `--context=${cluster.context}` : '';
 
-    const nodeResult = await CommandRunner.exec(
-      `kubectl ${ctx} get nodes -o jsonpath=` +
-        `"{.items[0].status.addresses[?(@.type=='ExternalIP')].address}"`,
-      { ignoreError: true }
-    );
-    const externalIP = nodeResult.stdout?.trim();
-    if (externalIP) return externalIP;
+    const [node, port] = await Promise.all([
+      CommandRunner.exec(
+        `kubectl ${ctx} get pods -n ${ns} -l gateway.networking.k8s.io/gateway-name=${svc}` +
+          ` --field-selector=status.phase=Running -o jsonpath="{.items[0].status.hostIP}"`,
+        { ignoreError: true }
+      ),
+      CommandRunner.exec(
+        `kubectl ${ctx} get svc ${svc} -n ${ns}` +
+          ` -o jsonpath="{.spec.ports[?(@.port==${XDS_PORT})].nodePort}"`,
+        { ignoreError: true }
+      ),
+    ]);
+    const address = node.stdout?.trim();
+    const xdsPort = Number(port.stdout?.trim());
+    if (address && xdsPort) return { address, xdsPort };
 
-    const internalResult = await CommandRunner.exec(
-      `kubectl ${ctx} get nodes -o jsonpath=` +
-        `"{.items[0].status.addresses[?(@.type=='InternalIP')].address}"`,
-      { ignoreError: true }
-    );
-    const internalIP = internalResult.stdout?.trim();
-    if (internalIP) return internalIP;
-
-    throw new Error(`Could not determine node address for NodePort service on ${cluster.name}`);
+    throw new Error(`Could not determine the xDS NodePort address of ${svc} on ${cluster.name}`);
   }
 
   async #detectNodeLabel(cluster, label) {
@@ -784,6 +786,7 @@ export class ClusterLinker {
           network: peer.name,
           addressType: addressTypeOverride || info.addressType,
           address: info.address,
+          nodeport: info.xdsPort,
           preferredDataplaneServiceType: serviceTypeOverride || info.preferredDataplaneServiceType,
           trustDomain,
         };
@@ -826,6 +829,7 @@ export class ClusterLinker {
           peerName: peer.name,
           namespace,
           address: info.address,
+          xdsPort: info.xdsPort,
           addressType: addressTypeOverride || info.addressType,
           trustDomain,
           region: info.region,

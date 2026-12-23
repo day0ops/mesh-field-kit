@@ -49,6 +49,9 @@ function deepMerge(target, source) {
 /** Shell variable holding a cluster's east-west gateway address, e.g. `east` -> EAST_EW_ADDRESS. */
 const ewAddressVar = clusterName => contextVarName(clusterName).replace(/_CONTEXT$/, '_EW_ADDRESS');
 
+/** Shell variable holding a cluster's xDS NodePort, e.g. `east` -> EAST_XDS_NODEPORT. */
+const xdsPortVar = clusterName => contextVarName(clusterName).replace(/_CONTEXT$/, '_XDS_NODEPORT');
+
 function resolveTemplates(obj, clusterName) {
   const resolved = JSON.stringify(obj).replace(/\{\{\s*cluster\.name\s*\}\}/g, clusterName);
   return JSON.parse(resolved);
@@ -428,6 +431,8 @@ ${networkLabel}
   _multiclusterSection(clusters, rawComponents, cfg, peeringMethod) {
     const { helmIstioRepo, istioTag } = cfg;
     const peeringRemote = rawComponents.find(c => c.name === 'peering-remote');
+    const eastWest = rawComponents.find(c => c.name === 'peering-eastwest');
+    const usesNodePort = eastWest?.values?.eastwest?.serviceType === 'NodePort';
 
     const sections = [];
 
@@ -443,6 +448,7 @@ ${networkLabel}
               cluster: peer.name,
               network: peer.name,
               address: `\${${ewAddressVar(peer.name)}}`,
+              ...(usesNodePort && { nodeport: `\${${xdsPortVar(peer.name)}}` }),
               ...resolveTemplates(peeringRemote.values || {}, peer.name),
             }));
           const valuesYaml = yamlDump(
@@ -464,11 +470,18 @@ EOF`;
         .join('\n\n');
 
       const addressExports = clusters
-        .map(
-          c =>
-            `export ${ewAddressVar(c.name)}=$(kubectl --context=${contextVar(c.name)} get svc istio-eastwest -n istio-eastwest \\
-  -o jsonpath="{.status.loadBalancer.ingress[0]['hostname','ip']}")`
-        )
+        .map(c => {
+          const kubectl = `kubectl --context=${contextVar(c.name)}`;
+          if (!usesNodePort) {
+            return `export ${ewAddressVar(c.name)}=$(${kubectl} get svc istio-eastwest -n istio-eastwest \\
+  -o jsonpath="{.status.loadBalancer.ingress[0]['hostname','ip']}")`;
+          }
+          return `export ${ewAddressVar(c.name)}=$(${kubectl} get pods -n istio-eastwest \\
+  -l gateway.networking.k8s.io/gateway-name=istio-eastwest --field-selector=status.phase=Running \\
+  -o jsonpath="{.items[0].status.hostIP}")
+export ${xdsPortVar(c.name)}=$(${kubectl} get svc istio-eastwest -n istio-eastwest \\
+  -o jsonpath="{.spec.ports[?(@.port==15012)].nodePort}")`;
+        })
         .join('\n');
 
       // +trace asks the zone's own nameservers, so the check itself is never cached.
@@ -476,19 +489,23 @@ EOF`;
         .map(c => `dig +trace +short A "\${${ewAddressVar(c.name)}}" | grep '^A '`)
         .join('\n');
 
+      const linkNote = usesNodePort
+        ? 'Each peer link holds one node IP. Repeat this section whenever nodes are replaced or woken from sleep.'
+        : `If the addresses are hostnames, wait until this prints an IP address for each one. Linking earlier can make istiod cache a failed lookup and delay peering by several minutes:
+
+\`\`\`bash
+${addressChecks}
+\`\`\``;
+
       sections.push(`### Link Clusters (Helm Peering)
 
-Get the east-west gateway address of each cluster:
+Get the east-west gateway ${usesNodePort ? 'node address and xDS NodePort' : 'address'} of each cluster:
 
 \`\`\`bash
 ${addressExports}
 \`\`\`
 
-If the addresses are hostnames, wait until this prints an IP address for each one. Linking earlier can make istiod cache a failed lookup and delay peering by several minutes:
-
-\`\`\`bash
-${addressChecks}
-\`\`\`
+${linkNote}
 
 Point each cluster at its peers:
 
