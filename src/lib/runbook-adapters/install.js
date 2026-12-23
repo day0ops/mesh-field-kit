@@ -2,7 +2,7 @@
 import { dump as yamlDump } from 'js-yaml';
 import { ConfigResolver } from '../config-resolver.js';
 import { heredocBody } from './manifest.js';
-import { contextVar } from './context-var.js';
+import { contextVar, contextVarName } from './context-var.js';
 
 // Mirrors installer.js constants
 const CHART_MAP = {
@@ -45,6 +45,9 @@ function deepMerge(target, source) {
   }
   return result;
 }
+
+/** Shell variable holding a cluster's east-west gateway address, e.g. `east` -> EAST_EW_ADDRESS. */
+const ewAddressVar = clusterName => contextVarName(clusterName).replace(/_CONTEXT$/, '_EW_ADDRESS');
 
 function resolveTemplates(obj, clusterName) {
   const resolved = JSON.stringify(obj).replace(/\{\{\s*cluster\.name\s*\}\}/g, clusterName);
@@ -433,12 +436,19 @@ ${networkLabel}
       const helmBlocks = clusters
         .map(cluster => {
           const ctx = `${contextVar(cluster.name)}`;
-          const profileVals = resolveTemplates(peeringRemote.values || {}, cluster.name);
-          const valuesYaml = yamlDump(profileVals, { lineWidth: 120 })
-            .trimEnd()
-            .split('\n')
-            .map(l => `  ${l}`)
-            .join('\n');
+          const items = clusters
+            .filter(peer => peer.name !== cluster.name)
+            .map(peer => ({
+              name: `istio-remote-peer-${peer.name}`,
+              cluster: peer.name,
+              network: peer.name,
+              address: `\${${ewAddressVar(peer.name)}}`,
+              ...resolveTemplates(peeringRemote.values || {}, peer.name),
+            }));
+          const valuesYaml = yamlDump(
+            { remote: { create: true, items } },
+            { lineWidth: 120 }
+          ).trimEnd();
 
           return `# peering-remote on ${cluster.name}
 helm upgrade --install peering-remote oci://${helmIstioRepo}/peering \\
@@ -453,7 +463,23 @@ EOF`;
         })
         .join('\n\n');
 
+      const addressExports = clusters
+        .map(
+          c =>
+            `export ${ewAddressVar(c.name)}=$(kubectl --context=${contextVar(c.name)} get svc istio-eastwest -n istio-eastwest \\
+  -o jsonpath="{.status.loadBalancer.ingress[0]['hostname','ip']}")`
+        )
+        .join('\n');
+
       sections.push(`### Link Clusters (Helm Peering)
+
+Get the east-west gateway address of each cluster:
+
+\`\`\`bash
+${addressExports}
+\`\`\`
+
+Point each cluster at its peers:
 
 \`\`\`bash
 ${helmBlocks}
