@@ -63,3 +63,30 @@ test('InfraAdapter falls back to the generic tfvars placeholder for eks-rosa', (
   expect(md).toContain('# Fill in your provider-specific terraform.tfvars');
   expect(md).not.toContain('eks_region');
 });
+
+test('InfraAdapter emits the node sleep schedule and on-demand commands for every cluster', () => {
+  const settings = {
+    nodes: { desired: 3, min: 0 },
+    enable_node_sleep_schedule: true,
+    node_sleep_cron: '30 18 * * MON-FRI',
+  };
+  const selection = {
+    ...mockSelection,
+    infraProfile: {
+      ...mockSelection.infraProfile,
+      spec: { ...mockSelection.infraProfile.spec, settings },
+    },
+  };
+  const md = new InfraAdapter().generate(0, selection);
+  expect(md).toContain('enable_node_sleep_schedule = true');
+  expect(md).toContain('node_sleep_cron = "30 18 * * MON-FRI"');
+  expect(md).toContain('scripts/eks-node-sleep.sh environments/eks 0 sleep');
+  expect(md).toContain('scripts/eks-node-sleep.sh environments/eks 1 sleep');
+  expect(md).toContain(
+    'scripts/eks-node-sleep.sh environments/eks 1 wake --min 0 --max 5 --desired 3'
+  );
+});
+
+test('InfraAdapter omits node sleep when nodes.min does not allow it', () => {
+  expect(new InfraAdapter().generate(0, mockSelection)).not.toContain('eks-node-sleep');
+});

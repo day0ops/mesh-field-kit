@@ -126,16 +126,34 @@ export class InfraManager {
     }));
   }
 
+  /** Cluster definitions in the shape provisioner runners expect. */
+  buildRunnerClusters(infraProfile, environment) {
+    const provider = InfraSchema.getProvider(infraProfile);
+    const infraName = InfraSchema.getName(infraProfile);
+    const region = InfraSchema.getRegion(infraProfile, environment);
+
+    return InfraSchema.getAllClusters(infraProfile).map(cluster => ({
+      name: cluster.name,
+      context: 'auto',
+      provisioner: {
+        type: provider,
+        cloud: cluster.cloud || provider,
+        region: cluster.region || region,
+        ...InfraSchema.getSettings(infraProfile),
+        ...(cluster.settings || {}),
+        ...(infraName ? { cluster_name: infraName } : {}),
+      },
+    }));
+  }
+
   async provision(options = {}) {
     const { autoApprove = false } = options;
     const infraProfile = await this.loadInfraProfile();
 
     const provider = InfraSchema.getProvider(infraProfile);
     const clusters = InfraSchema.getAllClusters(infraProfile);
-    const settings = InfraSchema.getSettings(infraProfile);
     const vms = this.resolveVms(infraProfile);
     const environment = await this.loadEnvironment(infraProfile);
-    const region = InfraSchema.getRegion(infraProfile, environment);
     const clusterWord = clusters.length === 1 ? 'cluster' : 'clusters';
 
     const dnsConfig = await this.loadDnsConfig(infraProfile);
@@ -159,19 +177,7 @@ export class InfraManager {
       await mkdir(this.kubeconfigDir, { recursive: true });
     }
 
-    const infraName = InfraSchema.getName(infraProfile);
-    const syntheticClusters = clusters.map(cluster => ({
-      name: cluster.name,
-      context: 'auto',
-      provisioner: {
-        type: provider,
-        cloud: cluster.cloud || provider,
-        region: cluster.region || region,
-        ...settings,
-        ...(cluster.settings || {}),
-        ...(infraName ? { cluster_name: infraName } : {}),
-      },
-    }));
+    const syntheticClusters = this.buildRunnerClusters(infraProfile, environment);
 
     await InfraStateManager.setProvisioning(this.infraName, provider, clusters);
 
@@ -244,10 +250,8 @@ export class InfraManager {
 
     const provider = InfraSchema.getProvider(infraProfile);
     const clusters = InfraSchema.getAllClusters(infraProfile);
-    const settings = InfraSchema.getSettings(infraProfile);
     const vms = this.resolveVms(infraProfile);
     const environment = await this.loadEnvironment(infraProfile);
-    const region = InfraSchema.getRegion(infraProfile, environment);
     const clusterWord = clusters.length === 1 ? 'cluster' : 'clusters';
 
     const dnsConfig = await this.loadDnsConfig(infraProfile);
@@ -263,19 +267,7 @@ export class InfraManager {
       );
     }
 
-    const infraName = InfraSchema.getName(infraProfile);
-    const syntheticClusters = clusters.map(cluster => ({
-      name: cluster.name,
-      context: 'auto',
-      provisioner: {
-        type: provider,
-        cloud: cluster.cloud || provider,
-        region: cluster.region || region,
-        ...settings,
-        ...(cluster.settings || {}),
-        ...(infraName ? { cluster_name: infraName } : {}),
-      },
-    }));
+    const syntheticClusters = this.buildRunnerClusters(infraProfile, environment);
 
     await InfraStateManager.setDestroying(this.infraName);
 
@@ -298,6 +290,32 @@ export class InfraManager {
       await InfraStateManager.setFailed(this.infraName, error, stillHasTfState);
       throw new Error(`Destroy failed for '${this.infraName}': ${error.message}`);
     }
+  }
+
+  /**
+   * Scale the EKS worker nodes of this profile's clusters to zero, or back up.
+   *
+   * @param {'sleep'|'wake'} action
+   * @param {object} [options] - { clusterNames, dryRun }, see TerraformCloudRunner#nodeSleep
+   * @returns {Promise<void>}
+   */
+  async nodeSleep(action, options = {}) {
+    const infraProfile = await this.loadInfraProfile();
+    const state = await InfraStateManager.load(this.infraName);
+    if (!state || state.status?.phase === 'destroyed') {
+      throw new Error(`'${this.infraName}' is not provisioned`);
+    }
+
+    const environment = await this.loadEnvironment(infraProfile);
+
+    const RunnerClass = getProvisionerRunner(InfraSchema.getProvider(infraProfile));
+    const runner = new RunnerClass(
+      this.infraName,
+      this.buildRunnerClusters(infraProfile, environment),
+      { outputDir: this.outputDir, kubeconfigDir: this.kubeconfigDir }
+    );
+
+    await runner.nodeSleep(action, options);
   }
 
   async status() {

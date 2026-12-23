@@ -17,6 +17,7 @@ bun run src/cli.js <command>
 
 # Key Makefile targets (all delegate to CLI)
 make infra-provision PROFILE=eks-single-cluster   # Provision cloud infra
+make infra-sleep PROFILE=eks-multi-cluster         # Scale EKS worker nodes to zero (infra-wake to restore)
 make install-mesh INFRA=eks-single-cluster         # Install Istio mesh
 make verify-mesh                                   # Verify installation
 make list-usecases                                 # List use cases

@@ -1,4 +1,4 @@
-.PHONY: help infra-provision infra-destroy infra-status infra-list infra-env install-mesh uninstall-mesh verify-mesh clean clean-addons all check-env list-usecases deploy-usecase test-usecase load-env kubeconfig
+.PHONY: help infra-provision infra-destroy infra-sleep infra-wake infra-status infra-list infra-env install-mesh uninstall-mesh verify-mesh clean clean-addons all check-env list-usecases deploy-usecase test-usecase load-env kubeconfig
 
 # Default target
 .DEFAULT_GOAL := help
@@ -66,6 +66,12 @@ infra-destroy: ## Destroy infrastructure (interactive, or PROFILE=name to skip p
 	else \
 		$(CLI) base infra cloud destroy; \
 	fi
+
+infra-sleep: ## Scale EKS worker nodes to zero (interactive, or PROFILE=name, optional CLUSTER="east west")
+	@$(CLI) base infra cloud sleep $(if $(PROFILE),-p $(PROFILE)) $(if $(CLUSTER),-c $(CLUSTER))
+
+infra-wake: ## Scale EKS worker nodes back up (interactive, or PROFILE=name, optional CLUSTER="east west")
+	@$(CLI) base infra cloud wake $(if $(PROFILE),-p $(PROFILE)) $(if $(CLUSTER),-c $(CLUSTER))
 
 infra-status: ## Show infrastructure provisioning status (interactive, or PROFILE=name)
 	@if [ -n "$(PROFILE)" ]; then \

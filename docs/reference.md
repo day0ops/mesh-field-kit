@@ -130,10 +130,35 @@ mesh base clean-addons
 mesh base infra cloud list                              # List available infra profiles
 mesh base infra cloud provision [-p|--profile <name>] [-y|--yes]
 mesh base infra cloud destroy   [-p|--profile <name>] [-y|--yes]
+mesh base infra cloud sleep     [-p|--profile <name>] [-c|--cluster <name...>] [--dry-run]
+mesh base infra cloud wake      [-p|--profile <name>] [-c|--cluster <name...>] [--dry-run]
 mesh base infra cloud status    [-p|--profile <name>]   # Show infrastructure provisioning status
 mesh base infra cloud env       [-p|--profile <name>] [--print]
 #   --print  Print env.sh contents to stdout instead of the path
 ```
+
+#### Node sleep
+
+`sleep` scales the worker nodes of every EKS cluster in the profile to zero, and `wake` scales them back to `spec.settings.nodes`. Use `-c` to target clusters by name, for example `-c west`. In mixed-cloud profiles only the EKS clusters are affected, and `eks-ipv6` is not supported. Both commands need `aws` and `jq`.
+
+To sleep and wake on a recurring schedule, set this in the infra profile and provision it:
+
+```yaml
+settings:
+  nodes:
+    desired: 3
+    min: 0 # required for sleep
+  enable_node_sleep_schedule: true
+  node_sleep_cron: '30 18 * * MON-FRI'
+  node_wake_cron: '0 8 * * MON-FRI'
+  node_sleep_timezone: Pacific/Auckland
+```
+
+The schedule is enabled on `eks-multi-cluster` and `eks-single-cluster`. To keep a cluster up past the sleep time, disable it and re-provision, or run `wake` afterwards.
+
+- Only worker nodes stop. Control planes, NAT gateways, load balancers and VMs keep billing.
+- `nodes.desired` only sets the initial size. After changing it, re-provision and then run `wake` to resize a running cluster.
+- `wake` returns once AWS accepts the change. Run `mesh base verify` when the nodes are ready.
 
 ### Use cases — Manage use cases
 
@@ -164,13 +189,15 @@ mesh profile show [-n|--name <name>]   # Show details of an installation profile
 
 ### Infrastructure
 
-| Target                                | Description                                    |
-| ------------------------------------- | ---------------------------------------------- |
-| `make infra-list`                     | List available infra profiles                  |
-| `make infra-provision [PROFILE=name]` | Provision infrastructure from an infra profile |
-| `make infra-destroy [PROFILE=name]`   | Destroy provisioned infrastructure             |
-| `make infra-status [PROFILE=name]`    | Show infrastructure provisioning status        |
-| `make infra-env [PROFILE=name]`       | Print path to env.sh                           |
+| Target                                           | Description                                    |
+| ------------------------------------------------ | ---------------------------------------------- |
+| `make infra-list`                                | List available infra profiles                  |
+| `make infra-provision [PROFILE=name]`            | Provision infrastructure from an infra profile |
+| `make infra-destroy [PROFILE=name]`              | Destroy provisioned infrastructure             |
+| `make infra-sleep [PROFILE=name] [CLUSTER=name]` | Scale EKS worker nodes to zero                 |
+| `make infra-wake [PROFILE=name] [CLUSTER=name]`  | Scale EKS worker nodes back up                 |
+| `make infra-status [PROFILE=name]`               | Show infrastructure provisioning status        |
+| `make infra-env [PROFILE=name]`                  | Print path to env.sh                           |
 
 ### Mesh installation
 
