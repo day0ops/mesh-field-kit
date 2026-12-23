@@ -1,0 +1,86 @@
+apiVersion: mesh.demo/v1
+kind: UseCase
+metadata:
+  name: nodeport-peering
+  description: |
+    Demonstrate multicluster peering over east-west gateway NodePorts instead of load balancers.
+    - Requires the eks-multi-cluster-nodeport-peering profile, and private routing between cluster nodes
+    - httpbin runs only on west, so every request from curl on east crosses clusters
+    - ztunnel on east connects directly to the west node running the east-west gateway, on its HBONE NodePort
+    - istiod on each cluster connects to its peer on the xDS NodePort, so no east-west load balancer is needed
+
+spec:
+  diagram: |
+    flowchart LR
+      C[curl\ncurl/east] -->|httpbin.httpbin.mesh.internal| ZTe[ztunnel east]
+      ZTe -->|HBONE to node IP and NodePort| EWG[east-west gw west]
+      EWG --> H[httpbin\nhttpbin/west]
+      Ie[istiod east] -.->|xDS to node IP and NodePort| EWG
+
+  infra: eks-multi-cluster-vpc-peering
+
+  requires:
+    applications:
+      - name: curl
+        namespace: curl
+        clusters:
+          - name: east
+      - name: httpbin
+        namespace: httpbin
+        clusters:
+          - name: west
+
+  features:
+    - name: global-service
+      description: Make httpbin on west reachable from both clusters
+      config:
+        namespace: httpbin
+        services:
+          - name: httpbin
+            scope: global
+      clusters:
+        - name: west
+
+  tests:
+    - name: nodeport-data-plane-programmed
+      description: Verify east programmed the peering data plane to west with NodePorts
+      clusters:
+        - name: east
+      steps:
+        - action: exec
+          command: kubectl get gateway istio-remote-peer-west -n istio-eastwest -o jsonpath='{.status.conditions[?(@.type=="gloo.solo.io/PeerDataPlaneProgrammed")]}'
+          timeout: 20s
+        - action: verify
+          expect:
+            contains:
+              - '"status":"True"'
+              - NodePort
+
+    - name: cross-cluster-request
+      description: Verify curl on east reaches httpbin on west
+      clusters:
+        - name: east
+      steps:
+        - action: exec
+          command: kubectl exec -n curl deploy/curl -- curl -sf -o /dev/null -m 10 -w '%{http_code}' http://httpbin.httpbin.mesh.internal:8000/get
+          timeout: 20s
+          retries: 10
+          retryDelay: 5000
+        - action: verify
+          expect:
+            contains: '200'
+
+    - name: traffic-uses-nodeport
+      description: Verify ztunnel on east completed a request through a west node IP on the HBONE NodePort
+      clusters:
+        - name: east
+      steps:
+        - action: exec
+          command: kubectl logs -n istio-system -l app=ztunnel --since=2m --tail=-1 | grep 'direction="outbound"' | grep 'dst.service="httpbin.httpbin.mesh.internal"' | grep -v 'error=' | grep -F -f <(kubectl get workloadentry -n istio-system -l node.peer.solo.io/cluster=west -o jsonpath='{range .items[*]}dst.addr={.spec.address}:{.spec.ports.15008} {"\n"}{end}')
+          timeout: 30s
+          retries: 5
+          retryDelay: 3000
+        - action: verify
+          expect:
+            exitCode: 0
+            contains: dst.addr=
