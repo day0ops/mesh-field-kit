@@ -4,7 +4,7 @@ import yaml from 'js-yaml';
 import { CommandRunner } from '../../src/lib/common.js';
 import { DnsHelper } from '../../src/lib/dns.js';
 import { IstioctlHelper } from '../../src/lib/istioctl.js';
-import { ClusterLinker } from '../../src/lib/multicluster.js';
+import { ClusterLinker, onlyExpectedNodePortIssues } from '../../src/lib/multicluster.js';
 
 let exec;
 let published;
@@ -98,4 +98,13 @@ test('declarative linking uses the xDS NodePort of NodePort gateways', async () 
   const { addresses, listeners } = values[0].spec;
   expect(addresses).toEqual([{ type: 'IPAddress', value: '10.1.2.3' }]);
   expect(listeners.find(listener => listener.name === 'xds-tls').port).toBe(31661);
+});
+
+test('onlyExpectedNodePortIssues accepts the NodePort address warning alone', () => {
+  const expected = `✅ License Check: license is valid
+⚠  Gateway Check: found eastwest gateway issue(s)
+     ⚠  istio-eastwest/istio-eastwest NodePort service reporting ClusterIP - node address discovery may have failed`;
+  expect(onlyExpectedNodePortIssues(expected)).toBe(true);
+  expect(onlyExpectedNodePortIssues(`${expected}\n❌ Peers Check: not connected`)).toBe(false);
+  expect(onlyExpectedNodePortIssues('Error: could not reach cluster')).toBe(false);
 });

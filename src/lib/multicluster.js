@@ -517,6 +517,27 @@ function deepMerge(target, source) {
 // ── ClusterLinker ─────────────────────────────────────────────────────────────
 
 const XDS_PORT = 15012;
+
+// istioctl looks for an ExternalIP on the nodes, but NodePort peering uses their InternalIP.
+const EXPECTED_NODEPORT_ISSUES = [
+  /Gateway Check: found eastwest gateway issue/,
+  /NodePort service reporting ClusterIP/,
+];
+
+/**
+ * Whether a failed `istioctl multicluster check` only reports the expected NodePort warning.
+ *
+ * @param {string} output
+ * @returns {boolean}
+ */
+export function onlyExpectedNodePortIssues(output) {
+  const issues = output.split('\n').filter(line => /[⚠❌]/u.test(line));
+  return (
+    issues.some(line => EXPECTED_NODEPORT_ISSUES[1].test(line)) &&
+    issues.every(line => EXPECTED_NODEPORT_ISSUES.some(expected => expected.test(line)))
+  );
+}
+
 const EW_GATEWAY_POLL_INTERVAL_MS = 10000;
 const EW_GATEWAY_POLL_MAX = 36; // 6 minutes
 
@@ -619,7 +640,7 @@ export class ClusterLinker {
         { ignoreError: true }
       );
 
-      if (!lastResult.exitCode) {
+      if (!lastResult.exitCode || onlyExpectedNodePortIssues(lastResult.stdout || '')) {
         const box = new BoxedOutput('istioctl multicluster check');
         box.open();
         const stdout = lastResult.stdout?.trim();
