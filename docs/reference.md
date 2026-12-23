@@ -154,7 +154,7 @@ settings:
   node_sleep_timezone: Pacific/Auckland
 ```
 
-To keep a cluster up past the sleep time, disable it and re-provision, or run `wake` afterwards.
+The schedule is enabled on `eks-multi-cluster` and `eks-single-cluster`. To keep a cluster up past the sleep time, disable it and re-provision, or run `wake` afterwards.
 
 - Only worker nodes stop. Control planes, NAT gateways, load balancers and VMs keep billing.
 - `nodes.desired` only sets the initial size. After changing it, re-provision and then run `wake` to resize a running cluster.
