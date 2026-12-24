@@ -24,7 +24,7 @@ const ISTIOD_HELM_REPO = 'oci://us-docker.pkg.dev/soloio-img/istio-helm/istiod';
  *   istioNamespace: string,       // Default: 'istio-system'
  *   telemetryName: string,        // Default: same as providerName
  *   telemetryNamespace: string,   // Default: same as istioNamespace
- *   kubeContext: string,
+ *   kubeContext: string,          // Used when the use case step names no clusters
  * }
  */
 export class TracingProviderFeature extends Feature {
@@ -40,18 +40,24 @@ export class TracingProviderFeature extends Feature {
     return true;
   }
 
-  #ctxArgs() {
-    return this.config.kubeContext ? ['--kube-context', this.config.kubeContext] : [];
+  #contexts() {
+    return this.clusterContexts?.length
+      ? this.clusterContexts.map(c => c.context)
+      : [this.config.kubeContext];
   }
 
   async deploy() {
+    for (const context of this.#contexts()) await this.#deployTo(context);
+  }
+
+  async #deployTo(context) {
     const providerName = this.config.providerName || 'mesh-tracing';
     const otlpPort = this.config.otlpPort || 4317;
     const istioNamespace = this.config.istioNamespace || 'istio-system';
     const istioImage = this.config.istioVersion.endsWith('-solo')
       ? this.config.istioVersion
       : `${this.config.istioVersion}-solo`;
-    const ctxArgs = this.#ctxArgs();
+    const ctxArgs = context ? ['--kube-context', context] : [];
 
     this.log(
       `Registering OTel tracing provider '${providerName}' -> ${this.config.otlpService}:${otlpPort}`,
@@ -114,7 +120,7 @@ export class TracingProviderFeature extends Feature {
           ],
         },
       },
-      this.config.kubeContext
+      context
     );
 
     this.log('Tracing provider registered and activated', 'success');
@@ -126,12 +132,9 @@ export class TracingProviderFeature extends Feature {
       this.config.telemetryNamespace || this.config.istioNamespace || 'istio-system';
 
     this.log(`Cleaning up Telemetry resource '${telemetryName}'`, 'info');
-    await this.deleteResource(
-      'telemetry',
-      telemetryName,
-      telemetryNamespace,
-      this.config.kubeContext
-    );
+    for (const context of this.#contexts()) {
+      await this.deleteResource('telemetry', telemetryName, telemetryNamespace, context);
+    }
 
     // istiod's meshConfig.enableTracing/extensionProviders are left in place —
     // a registered-but-unreferenced provider is harmless, and reverting it
