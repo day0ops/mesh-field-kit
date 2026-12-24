@@ -82,9 +82,7 @@ export class RunbookPicker {
     // vice versa, so there's nothing to ask — it's fully determined by the profile's cluster
     // count, not a separate choice.
     const scope = inferUsecaseScope(infraProfile);
-    const allUsecases = (await this.listUsecases(infraProfile)).filter(
-      u => u._filePath.split('/')[2] === scope
-    );
+    const allUsecases = usecasesInScope(await this.listUsecases(infraProfile), infraProfile);
     let selectedUsecases = [];
     if (allUsecases.length > 0) {
       console.log(
@@ -180,6 +178,20 @@ export class RunbookPicker {
 // profile's actual cluster count is the only sensible scope — never a user choice.
 export function inferUsecaseScope(infraProfile) {
   return (infraProfile.spec?.clusters || []).length > 1 ? 'multi-cluster' : 'single-cluster';
+}
+
+/**
+ * Use cases that fit a profile: those in its scope's folder, plus any written for exactly this
+ * infra, such as a single-cluster use case that runs on one cluster of a multi-cluster infra.
+ * @param {Array} usecases - use cases with `_filePath` set (see RunbookPicker.listUsecases)
+ * @param {object} infraProfile
+ * @returns {Array}
+ */
+export function usecasesInScope(usecases, infraProfile) {
+  const scope = inferUsecaseScope(infraProfile);
+  return usecases.filter(
+    u => u._filePath.split('/')[2] === scope || u.spec?.infra === infraProfile.metadata.name
+  );
 }
 
 export function slugify(text) {
