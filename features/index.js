@@ -51,6 +51,9 @@ import { EnableAmbientFeature } from './migration/enable-ambient/index.js';
 // Hybrid Features
 import { VmIntegrationFeature } from './hybrid/vm-integration/index.js';
 
+// Platform Features
+import { HelmReleaseFeature } from './platform/helm-release/index.js';
+
 // Register all features
 // Traffic Management
 FeatureManager.register('gateway', GatewayFeature);
@@ -95,6 +98,9 @@ FeatureManager.register('enable-ambient', EnableAmbientFeature);
 
 // Hybrid
 FeatureManager.register('vm-integration', VmIntegrationFeature);
+
+// Platform
+FeatureManager.register('helm-release', HelmReleaseFeature);
 
 // Re-export for convenience
 export { FeatureManager };
@@ -142,3 +148,6 @@ export { EnableAmbientFeature } from './migration/enable-ambient/index.js';
 
 // Hybrid
 export { VmIntegrationFeature } from './hybrid/vm-integration/index.js';
+
+// Platform
+export { HelmReleaseFeature } from './platform/helm-release/index.js';

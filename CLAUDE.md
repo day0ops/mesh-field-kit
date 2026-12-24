@@ -101,6 +101,7 @@ Provisioned infra state written to `._output/infra/<name>/state.yaml`. Kubeconfi
 - **Observability** (`features/observability/`): ztunnel-metrics, istiod-metrics, tracing-provider
 - **Migration** (`features/migration/`): gloo-migrate-check, sidecar-cutover, enable-ambient
 - **Hybrid** (`features/hybrid/`): vm-integration
+- **Platform** (`features/platform/`): helm-release
 - **Addons** (`addons/`): cilium, calico, cert-manager, external-dns, keycloak, solo-ui, kgateway, spire, telemetry, openshift-scc, aws-load-balancer-controller
 
 Cross-cluster trust setup (root/intermediate CA generation, east-west gateway, cluster linking) is not part of the Feature registry - it lives in `src/lib/multicluster.js` (`CertificateManager`, `EastWestGateway`, `ClusterLinker`, `PeeringInstaller`) and runs as part of `base install` for multicluster profiles.

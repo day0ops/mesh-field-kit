@@ -174,6 +174,33 @@ mesh usecase test   [-n|--name <name>]
 
 `-c` / `--current` on `clean`: remove the use case tracked as currently deployed (ConfigMap `mesh-feature-catalog-current-usecase`). Omit `--name` when using this flag.
 
+#### `helm-release` feature
+
+Installs a published Helm chart as a use case step. It targets the clusters named on the step and never the current kube context, so `clusters` is required.
+
+```yaml
+- name: helm-release
+  clusters:
+    - name: east
+  config:
+    releaseName: my-app # required
+    chart: oci://registry.example.com/charts/my-app # required
+    version: 1.2.3 # required
+    namespace: my-app # required
+    adoptNamespace: true # the chart itself contains this namespace
+    timeout: 10m
+    values: {}
+    waitForGateways: [ingress]
+    loadBalancer:
+      valuesPath: gateway.service.annotations
+      sourceRanges: '{{env.security.vpnSourceRanges}}'
+```
+
+- `waitForGateways` waits until each Gateway is Programmed and every listener has `ResolvedRefs=True`, so an HTTPS listener without its certificate fails the step.
+- `loadBalancer` adds the AWS Load Balancer Controller annotations at `valuesPath`. An empty `sourceRanges` is an error. Use `0.0.0.0/0` to open the address to everyone on purpose.
+- Deploying again upgrades the release. It also recovers one that an interrupted run left pending or half uninstalled, and keeps the data of a pending one. Don't deploy the same release from two terminals at once.
+- Cleanup removes the release and every namespace it owns, including their volumes, and waits until the load balancers of `waitForGateways` are gone.
+
 ### Applications — Manage applications
 
 ```bash
