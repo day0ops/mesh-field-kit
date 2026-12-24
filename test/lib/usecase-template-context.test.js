@@ -12,12 +12,21 @@ const PROJECT_ROOT = join(__dirname, '../..');
 
 const INFRA_A = '__test-tmpl-ctx-a__';
 const INFRA_B = '__test-tmpl-ctx-b__';
+const TEST_ENV = '__test-tmpl-ctx-env__';
 const infraYamlPath = name => join(PROJECT_ROOT, 'config', 'infra', `${name}.yaml`);
+const environmentYamlPath = name => join(PROJECT_ROOT, 'config', 'environments', `${name}.yaml`);
 
 function writeInfraProfile(name, environment = 'local') {
   writeFileSync(
     infraYamlPath(name),
     `apiVersion: mesh.demo/v1\nkind: InfraProfile\nmetadata:\n  name: ${name}\nspec:\n  name: ${name}\n  provider: eks\n  environment: ${environment}\n  clusters:\n    - name: demo\n      role: management\n`
+  );
+}
+
+function writeEnvironment(name, sourceRanges) {
+  writeFileSync(
+    environmentYamlPath(name),
+    `apiVersion: mesh.demo/v1\nkind: Environment\nmetadata:\n  name: ${name}\nspec:\n  domains: {}\n  security:\n    vpnSourceRanges: ${JSON.stringify(sourceRanges)}\n`
   );
 }
 
@@ -53,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   InfraStateManager.listInfraProfiles = originalListInfraProfiles;
   InfraStateManager.matchProfilesByKubeContext = originalMatchProfilesByKubeContext;
+  rmSync(environmentYamlPath(TEST_ENV), { force: true });
   for (const name of [INFRA_A, INFRA_B]) {
     if (existsSync(infraYamlPath(name))) rmSync(infraYamlPath(name));
     const dir = InfraStateManager.getOutputDir(name);
@@ -137,8 +147,10 @@ test('buildTemplateContext returns null when no infra can be resolved at all', a
   expect(ctx).toBeNull();
 });
 
-test('buildTemplateContext resolves a real {{env.*}} array value end-to-end (the gateway sourceRanges case)', async () => {
-  writeInfraProfile(INFRA_A, 'aws-dev');
+test('buildTemplateContext resolves an {{env.*}} array value end-to-end (the gateway sourceRanges case)', async () => {
+  const sourceRanges = ['192.0.2.1/32', '198.51.100.1/32'];
+  writeEnvironment(TEST_ENV, sourceRanges);
+  writeInfraProfile(INFRA_A, TEST_ENV);
   await provision(INFRA_A, 'eks-demo-a');
 
   const ctx = await UseCaseManager.buildTemplateContext(INFRA_A);
@@ -146,5 +158,5 @@ test('buildTemplateContext resolves a real {{env.*}} array value end-to-end (the
 
   expect(ctx).not.toBeNull();
   expect(Array.isArray(resolved)).toBe(true);
-  expect(resolved).toEqual(['165.99.148.61/32', '64.226.138.86/32']);
+  expect(resolved).toEqual(sourceRanges);
 });
