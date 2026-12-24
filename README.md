@@ -111,6 +111,8 @@ mesh usecase deploy --name single-cluster/traffic-management/canary-deployment
 make deploy-usecase USECASE=single-cluster/traffic-management/canary-deployment
 ```
 
+`mesh usecase list` shows them all. [Hail](docs/reference.md#hail), a full ride-hailing demo on a public HTTPS address, needs its own installation profile.
+
 ### 6. Clean up
 
 ```bash

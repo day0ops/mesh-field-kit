@@ -184,6 +184,14 @@ mesh usecase test   [-n|--name <name>]
 
 `-c` / `--current` on `clean`: remove the use case tracked as currently deployed (ConfigMap `mesh-feature-catalog-current-usecase`). Omit `--name` when using this flag.
 
+#### Hail
+
+`single-cluster/ride-hailing/hail` installs [Hail](https://github.com/day0ops/hail), a ride-hailing demo with canary, retry, egress and zero-trust scenarios, on the `east` cluster of `eks-multi-cluster-vpc-peering`. Install the mesh with the `eks-multi-cluster-nodeport-peering-with-hail` profile first. Its egress scenario also needs NetworkPolicy enforcement turned on in the cluster's network plugin.
+
+The address is `domains.core.hail` in the environment, and only `security.vpnSourceRanges` can reach it. To let audience phones in, set `loadBalancer.sourceRanges` in the use case to `['0.0.0.0/0']` and deploy it again. The address is then public, so set it back and deploy again right after the event. Until you do, the use case test `address-limited-to-the-vpn` fails, which also makes the deploy command end with an error after Hail is installed.
+
+If the deploy times out with "Certificate/rideshare/ingress not ready", see why with `kubectl -n rideshare describe certificate ingress`. After an error from the certificate authority, cert-manager waits an hour before it tries again. To retry now, run [`cmctl`](https://cert-manager.io/docs/reference/cmctl/) `renew ingress -n rideshare` against the `east` cluster, then deploy again.
+
 #### `helm-release` feature
 
 Installs a published Helm chart as a use case step. It targets the clusters named on the step and never the current kube context, so `clusters` is required.
