@@ -365,6 +365,59 @@ describe('installOtelCollectors() metrics values file selection', () => {
   });
 });
 
+describe('metricsScrapeInterval', () => {
+  const MESH_JOBS = ['istiod', 'ztunnel', 'gateway', 'kgateway-controlplane'];
+  const scrapeIntervals = values =>
+    Object.fromEntries(
+      Object.values(yaml.load(values).config.receivers)
+        .flatMap(receiver => receiver.config.scrape_configs)
+        .map(job => [job.job_name, job.scrape_interval])
+    );
+  const expected = interval => ({
+    ...Object.fromEntries(MESH_JOBS.map(job => [job, interval])),
+    'kubernetes-cadvisor': '30s',
+  });
+  // What each mode installs, and what its runbook tells the reader to install.
+  const MODES = [
+    ['embedded', {}],
+    ['managed', { prometheusMode: 'managed', platform: 'openshift' }],
+    ['agent', { mode: 'agent', otelGatewayEndpoint: 'gw:4317', lokiPushUrl: 'http://loki' }],
+  ];
+
+  let spies;
+  let metricsValues;
+  beforeEach(() => {
+    spies = [
+      spyOn(TelemetryFeature.prototype, 'installOtelChart').mockImplementation(
+        async (release, values) => {
+          if (release === 'opentelemetry-collector-metrics') metricsValues = values;
+        }
+      ),
+      spyOn(TelemetryFeature.prototype, 'installAlloyAgent').mockResolvedValue(),
+      spyOn(CommandRunner, 'run').mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    ];
+  });
+  afterEach(() => spies.forEach(spy => spy.mockRestore()));
+
+  for (const [mode, config] of MODES) {
+    test.each([
+      [undefined, '30s'],
+      ['10s', '10s'],
+    ])(`${mode} mode with %j scrapes the mesh every %s`, async (interval, result) => {
+      const cfg = { ...config, ...(interval && { metricsScrapeInterval: interval }) };
+      const f = new TelemetryFeature('telemetry', cfg);
+      await (f.mode === 'agent' ? f.deployAgent() : f.installOtelCollectors());
+      expect(scrapeIntervals(metricsValues)).toEqual(expected(result));
+
+      const md = await telemetryRunbookGenerate(1, { config: cfg }, 'c', {}, { spec: {} });
+      const [, values] = md.match(
+        /install opentelemetry-collector-metrics [\s\S]*?<<'EOF'\n([\s\S]*?)\nEOF/
+      );
+      expect(scrapeIntervals(values)).toEqual(expected(result));
+    });
+  }
+});
+
 describe('installOtelGateway() gateway values file selection', () => {
   let installOtelChartSpy;
   let calls;

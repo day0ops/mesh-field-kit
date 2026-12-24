@@ -157,7 +157,8 @@ ${Object.entries(nlbSourceRangeAnnotations(sourceRanges))
     s
       .replaceAll('{{TELEMETRY_NAMESPACE}}', ns)
       .replaceAll('{{SOLO_UI_NAMESPACE}}', soloUiNs)
-      .replaceAll('{{CLUSTER_NAME}}', clusterName);
+      .replaceAll('{{CLUSTER_NAME}}', clusterName)
+      .replaceAll('{{METRICS_SCRAPE_INTERVAL}}', cfg.metricsScrapeInterval || '30s');
 
   // Grafana's Prometheus datasource: in-cluster Prometheus (embedded) vs. OpenShift's
   // platform Thanos Querier authenticated with the token/CA cert minted further below (managed).
@@ -612,7 +613,8 @@ async function _generateAgent(addonCfg, clusterName, _env) {
     s
       .replaceAll('{{CLUSTER_NAME}}', clusterName)
       .replaceAll('{{OTEL_GATEWAY_ENDPOINT}}', otelEndpoint)
-      .replaceAll('{{LOKI_PUSH_URL}}', lokiPushUrl);
+      .replaceAll('{{LOKI_PUSH_URL}}', lokiPushUrl)
+      .replaceAll('{{METRICS_SCRAPE_INTERVAL}}', cfg.metricsScrapeInterval || '30s');
 
   const metricsValues = fillAgent(metricsValuesRaw);
   const logsValues = fillAgent(logsValuesRaw);

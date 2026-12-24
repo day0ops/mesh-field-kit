@@ -173,6 +173,7 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   enableLogs: boolean,          // Default: true  — install Loki + Alloy
  *   enableTraces: boolean,        // Default: true  — install Tempo
  *   enableMetrics: boolean,       // Default: true  — install Prometheus scrape configs
+ *   metricsScrapeInterval: string, // Default: '30s'. For istiod, ztunnel, gateways and kgateway
  *   retention: string,            // Default: '120h' — metrics/logs/traces retention
  *   grafanaServiceType: string,   // Default: 'ClusterIP'
  *   nodeSelector: object,         // Default: {}
@@ -190,6 +191,7 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   chartVersions: { alloy: string, otel: string },
  *   namespace: string,                   // Default: 'telemetry'
  *   otelGatewayEndpoint: string,         // Required: east OTel gateway gRPC endpoint (e.g. opentelemetry-collector-gateway.telemetry.mesh.internal:4317)
+ *   metricsScrapeInterval: string,       // Default: '30s'. As in full mode
  *   lokiPushUrl: string,                 // Required: east Loki push URL for Alloy (e.g. http://loki.telemetry.mesh.internal:3100/loki/api/v1/push)
  * }
  *
@@ -214,6 +216,7 @@ export class TelemetryFeature extends AddonFeature {
     this.clusterName = config.clusterName || '';
     this.openshift = config.platform === 'openshift';
     this.prometheusMode = config.prometheusMode || 'embedded';
+    this.metricsScrapeInterval = config.metricsScrapeInterval || '30s';
 
     if (this.mode === 'agent') {
       this.otelGatewayEndpoint = config.otelGatewayEndpoint || null;
@@ -532,6 +535,7 @@ export class TelemetryFeature extends AddonFeature {
       '{{TELEMETRY_NAMESPACE}}': this.namespace,
       '{{SOLO_UI_NAMESPACE}}': this.soloUiNamespace,
       '{{CLUSTER_NAME}}': this.clusterName,
+      '{{METRICS_SCRAPE_INTERVAL}}': this.metricsScrapeInterval,
     };
     const fill = tmpl =>
       Object.entries(replacements).reduce((s, [k, v]) => s.replaceAll(k, v), tmpl);
@@ -690,6 +694,7 @@ export class TelemetryFeature extends AddonFeature {
       '{{OTEL_GATEWAY_ENDPOINT}}': this.otelGatewayEndpoint,
       '{{LOKI_PUSH_URL}}': this.lokiPushUrl,
       '{{CLUSTER_NAME}}': this.clusterName,
+      '{{METRICS_SCRAPE_INTERVAL}}': this.metricsScrapeInterval,
     };
     const fill = tmpl =>
       Object.entries(replacements).reduce((s, [k, v]) => s.replaceAll(k, v), tmpl);

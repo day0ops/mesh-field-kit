@@ -37,9 +37,10 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 
 Options set under `config` on an addon in a profile:
 
-| Addon      | Option               | Default | Effect                                                                                                                         |
-| ---------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `kgateway` | `ingressUseWaypoint` | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer |
+| Addon       | Option                  | Default | Effect                                                                                                                         |
+| ----------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `kgateway`  | `ingressUseWaypoint`    | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer |
+| `telemetry` | `metricsScrapeInterval` | `30s`   | How often the collector scrapes istiod, ztunnel, gateways and kgateway. Container metrics stay at `30s`                        |
 
 ## Environment Variables
 
