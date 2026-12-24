@@ -1,10 +1,13 @@
 // Renders every shipped use case for a single- and a multi-cluster profile and checks the
 // result is something a reader can run: valid shell, valid YAML after expansion, no leftovers.
-import { test, expect } from 'bun:test';
+import { test, expect, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'child_process';
 import { loadAll } from 'js-yaml';
 import { RunbookPicker, RunbookBuilder, inferUsecaseScope } from '../../../src/lib/runbook.js';
 import { UseCaseAdapter } from '../../../src/lib/runbook-adapters/usecase.js';
+
+// Starting a shell per code block takes seconds, close to the 5s default on a busy machine.
+setDefaultTimeout(30_000);
 
 // Contains characters that break naive YAML interpolation (`:` and `#`).
 const DUMMY = 'val:#x y';
