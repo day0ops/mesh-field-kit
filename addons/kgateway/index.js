@@ -45,6 +45,8 @@ export class KgatewayFeature extends AddonFeature {
     this.telemetryGatewayNamespace =
       config.telemetryGatewayNamespace || config.gateway?.namespace || this.namespace;
     this.ambientEnabled = config.ambientEnabled === true;
+    // Sends ingress traffic for Services labeled istio.io/ingress-use-waypoint through their waypoint.
+    this.ingressUseWaypoint = config.ingressUseWaypoint === true;
     this.tracesCollectorName = config.tracesCollectorName || 'opentelemetry-collector-traces';
     this.tracesCollectorNamespace =
       config.tracesCollectorNamespace || this.telemetryNamespace || 'telemetry';
@@ -124,6 +126,9 @@ export class KgatewayFeature extends AddonFeature {
     }
     if (this.ambientEnabled) {
       mainArgs.push('--set', 'controller.extraEnv.KGW_ENABLE_ISTIO_INTEGRATION=true');
+    }
+    if (this.ingressUseWaypoint) {
+      mainArgs.push('--set', 'waypoint.enabled=true');
     }
     await KubernetesHelper.helm(mainArgs, { spinner: this.spinner });
     await KubernetesHelper.assertHelmDeployed(this.mainRelease, this.namespace, this.kubeContext);

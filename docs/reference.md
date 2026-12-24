@@ -33,6 +33,14 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 | `eks-multi-cluster-auto-peering-operator`      | Multi-cluster ambient mesh installed and peered via the Solo operator, kgateway ingress                                |
 | `rosa-eks-ambient-peering`                     | Multi-cluster ambient mesh, ROSA + EKS, helm-based Solo peering, SPIRE, managed telemetry, Solo UI behind a public NLB |
 
+### Addon options
+
+Options set under `config` on an addon in a profile:
+
+| Addon      | Option               | Default | Effect                                                                                                                         |
+| ---------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `kgateway` | `ingressUseWaypoint` | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer |
+
 ## Environment Variables
 
 | Variable                                                                                      | Required                              | Description                                                 |
