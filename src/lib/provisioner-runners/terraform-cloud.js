@@ -62,6 +62,7 @@ const PROVIDER_CONFIGS = {
         eks_max_nodes: config.maxNodes,
         eks_private_nodes: config.privateNodes ?? false,
         ...config.nodeSleepVars,
+        ...(config.enableVpcPeering ? { enable_vpc_peering: true } : {}),
       };
       if (config.team) vars.team = config.team;
       if (config.purpose) vars.purpose = config.purpose;
@@ -518,6 +519,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       maxNodes: nodesCfg.max ?? desiredNodes + 2,
       nodeSleepVars: nodeSleepScheduleVars(provisioner, minNodes),
       privateNodes: nodesCfg.private,
+      enableVpcPeering: provisioner.enable_vpc_peering,
       kubernetesVersion:
         provisioner.kubernetes_version || process.env.KUBERNETES_VERSION || undefined,
       enableDns64: provisioner.enable_dns64,

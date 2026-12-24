@@ -170,6 +170,26 @@ test('InstallAdapter.generate includes cluster linking for multicluster', () => 
   // helm peering method — should show peering-remote install
   expect(md).toContain('Link Clusters');
   expect(md).toContain('peering-remote');
+  // each cluster links to its peer, not to itself
+  const eastBlock = md.split('# peering-remote on east')[1].split('# peering-remote on west')[0];
+  expect(eastBlock).toContain('name: istio-remote-peer-west');
+  expect(eastBlock).toContain('trustDomain: west.local');
+  expect(eastBlock).toContain('address: ${WEST_EW_ADDRESS}');
+  expect(md).toContain('export WEST_EW_ADDRESS=$(kubectl --context=$WEST_CONTEXT get svc');
+  expect(md).toContain('dig +trace +short A "${WEST_EW_ADDRESS}"');
+});
+
+test('InstallAdapter.generate links NodePort gateways by node address and xDS NodePort', () => {
+  const selection = structuredClone(multiClusterSelection);
+  selection.profile.spec.mesh.components.find(
+    c => c.name === 'peering-eastwest'
+  ).values.eastwest.serviceType = 'NodePort';
+  const md = new InstallAdapter().generate(4, selection);
+  const eastBlock = md.split('# peering-remote on east')[1].split('# peering-remote on west')[0];
+  expect(eastBlock).toContain('nodeport: ${WEST_XDS_NODEPORT}');
+  expect(md).toContain('export WEST_XDS_NODEPORT=$(kubectl --context=$WEST_CONTEXT get svc');
+  expect(md).not.toContain('loadBalancer.ingress');
+  expect(md).not.toContain('dig +trace');
 });
 
 test('InstallAdapter.generateCleanupSections uninstalls components in reverse per cluster', () => {

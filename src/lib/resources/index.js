@@ -18,6 +18,7 @@ function renderTemplate(filename, vars) {
  * @param {string} [params.namespace]            - Namespace (default: istio-eastwest)
  * @param {string} params.address                - Remote east-west gateway address
  * @param {string} [params.addressType]          - 'IPAddress' or 'Hostname' (default: IPAddress)
+ * @param {number} [params.xdsPort]              - Remote xDS port (default: 15012)
  * @param {string} [params.trustDomain]          - Remote cluster trust domain (default: peerName)
  * @param {string} [params.region]               - Remote cluster region label (optional)
  * @param {string} [params.zone]                 - Remote cluster zone label (optional)
@@ -28,6 +29,7 @@ export function buildRemotePeerGateway({
   namespace = 'istio-eastwest',
   address,
   addressType = 'IPAddress',
+  xdsPort,
   trustDomain,
   region,
   zone,
@@ -43,6 +45,9 @@ export function buildRemotePeerGateway({
     })
   );
 
+  if (xdsPort) {
+    gateway.spec.listeners.find(listener => listener.name === 'xds-tls').port = xdsPort;
+  }
   if (region) {
     gateway.metadata.labels['topology.kubernetes.io/region'] = region;
   }

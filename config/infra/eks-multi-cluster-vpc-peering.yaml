@@ -1,0 +1,34 @@
+apiVersion: mesh.demo/v1
+kind: InfraProfile
+metadata:
+  name: eks-multi-cluster-vpc-peering
+  description: EKS multi-cluster setup (east, west) with peered VPCs, so nodes reach each other on private IPs
+
+spec:
+  name: maple
+  provider: eks
+  environment: aws-dev
+
+  settings:
+    # Changing this on provisioned clusters replaces them, because each cluster gets its own VPC CIDR block
+    enable_vpc_peering: true
+    nodes:
+      desired: 3
+      min: 0
+      type: t3.xlarge
+      private: true
+    enable_node_sleep_schedule: true
+    node_sleep_cron: '30 18 * * MON-FRI'
+    node_wake_cron: '0 8 * * MON-FRI'
+    node_sleep_timezone: Pacific/Auckland
+
+  clusters:
+    - name: east
+      role: workload
+    - name: west
+      role: workload
+
+  vms:
+    - name: vm1
+      role: workload
+      cluster: east

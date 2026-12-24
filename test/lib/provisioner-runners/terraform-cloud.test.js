@@ -324,3 +324,18 @@ test('extractIamInfo returns externalDnsRoleArn alone when the LBC role is absen
     externalDnsRoleArn: 'arn:aws:iam::111111111111:role/rosa-external-dns-role',
   });
 });
+
+test('writeTerraformVars emits enable_vpc_peering only when set', () => {
+  const written = overrides => {
+    const clusters = multiClusterList().map(c => ({
+      ...c,
+      provisioner: { ...c.provisioner, ...overrides },
+    }));
+    const runner = makeRunner({ clusters });
+    runner.ensureDirectories();
+    runner.writeTerraformVars(runner.resolveConfiguration());
+    return readFileSync(runner.varFile, 'utf8');
+  };
+  expect(written({ enable_vpc_peering: true })).toContain('enable_vpc_peering = true');
+  expect(written({})).not.toContain('enable_vpc_peering');
+});
