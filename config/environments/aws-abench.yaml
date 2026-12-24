@@ -76,11 +76,16 @@ spec:
     domain: integrator-1335842.okta.com
 
   # CIDR allowlist applied to public-facing NLBs (aws-load-balancer-source-ranges).
-  # Checkpoint Harmony SASE documented egress range, plus the in-region
-  # loadgen VM's public IP (same VPC as the cluster, used to run JMeter
-  # without trans-Pacific WAN latency skewing benchmark results).
   security:
     vpnSourceRanges:
+      # Checkpoint Harmony SASE documented egress range.
       - 165.99.148.61/32
       - 64.226.138.86/32
-      - 3.25.132.95/32
+      - 149.28.68.29/32
+      - 107.191.62.86/32
+      - 209.35.249.70/32
+      - 216.238.92.73/32
+      - 209.35.248.11/32
+      - 139.84.211.68/32
+      - 124.198.249.3/32
+      - 155.138.145.87/32
