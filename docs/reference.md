@@ -38,11 +38,11 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 
 Options set under `config` on an addon in a profile:
 
-| Addon       | Option                  | Default | Effect                                                                                                                         |
-| ----------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `kgateway`  | `ingressUseWaypoint`    | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer |
-| `telemetry` | `metricsScrapeInterval` | `30s`   | How often the collector scrapes istiod, ztunnel, gateways and kgateway. Container metrics stay at `30s`                        |
-| `telemetry` | `tempoS3`               | unset   | `bucket`, `region` and `roleArn` of an existing S3 bucket for traces. Without it, traces stay in a MinIO inside the cluster    |
+| Addon       | Option                  | Default | Effect                                                                                                                                                                                                                      |
+| ----------- | ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kgateway`  | `ingressUseWaypoint`    | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer                                                                                              |
+| `telemetry` | `metricsScrapeInterval` | `30s`   | How often the collector scrapes istiod, ztunnel, gateways and kgateway. Container metrics stay at `30s`                                                                                                                     |
+| `telemetry` | `tempoS3`               | unset   | `bucket`, `region` and `roleArn` of an existing S3 bucket for traces. The region has to be one Tempo 2.9 knows, which leaves out newer ones such as `ap-southeast-6`. Without it, traces stay in a MinIO inside the cluster |
 
 ## Environment Variables
 

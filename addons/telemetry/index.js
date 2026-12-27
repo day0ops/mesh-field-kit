@@ -178,7 +178,7 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   retention: string,            // Default: '120h' — metrics/logs/traces retention
  *   tempoS3: {                    // Optional: keep traces in this S3 bucket instead of the in-cluster MinIO
  *     bucket: string,             // Existing bucket. Its lifecycle is not managed here
- *     region: string,
+ *     region: string,             // Region of the bucket. Tempo 2.9 fails on ones it does not know, e.g. ap-southeast-6
  *     roleArn: string,            // IAM role for the `tempo` service account (IRSA)
  *   },
  *   grafanaServiceType: string,   // Default: 'ClusterIP'
