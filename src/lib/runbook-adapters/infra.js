@@ -1,6 +1,7 @@
 // src/lib/runbook-adapters/infra.js
 import { contextVarName } from './context-var.js';
 import { nodeSleepScheduleVars } from '../node-sleep.js';
+import { workloadStorageVars } from '../workload-storage.js';
 
 export class InfraAdapter {
   envVars(selection) {
@@ -171,6 +172,12 @@ dns_child_zone_name = "${dns.childZone || '<child-zone>'}"`
       : '';
     const peeringVar =
       provider === 'eks' && settings.enable_vpc_peering ? '\nenable_vpc_peering  = true' : '';
+    const storageVars =
+      provider === 'eks'
+        ? Object.entries(workloadStorageVars(settings))
+            .map(([key, value]) => `\n${key} = ${JSON.stringify(value)}`)
+            .join('')
+        : '';
     const sleepSection = supportsNodeSleep
       ? this._nodeSleepSection(clusters, envDir, { minNodes, maxNodes, desiredNodes })
       : '';
@@ -183,7 +190,7 @@ eks_cluster_count   = ${clusters.length}
 eks_node_type       = "${settings.nodes?.type || 't3.medium'}"
 eks_nodes           = ${desiredNodes}
 eks_min_nodes       = ${minNodes}
-eks_max_nodes       = ${maxNodes}${peeringVar}${sleepVars}${dnsVars}`
+eks_max_nodes       = ${maxNodes}${peeringVar}${storageVars}${sleepVars}${dnsVars}`
       : null;
     const tfvarsBlock = tfvars
       ? `\`\`\`bash\ncat > ${envDir}/terraform.tfvars <<EOF\n${tfvars}\nEOF\n\`\`\``

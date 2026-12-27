@@ -174,6 +174,21 @@ The schedule is enabled on `eks-multi-cluster`, `eks-multi-cluster-vpc-peering` 
 - `wake` returns once AWS accepts the change. Run `mesh base verify` when the nodes are ready.
 - Woken nodes get new IPs. With `eks-multi-cluster-nodeport-peering` or its `-with-hail` variant, rerun `mesh base install` to refresh the peer links, which each hold one node IP.
 
+#### Workload storage
+
+This gives every EKS cluster in the profile an S3 bucket, and a role that only the named service accounts can use. The Hail profile keeps its traces there.
+
+```yaml
+settings:
+  enable_workload_storage: true
+  workload_storage_ksa_namespace: telemetry
+  workload_storage_ksa_name: [tempo]
+  workload_storage_region: ap-southeast-2 # default: the region of the clusters
+  workload_storage_force_destroy: true # let `destroy` delete a bucket that still has files
+```
+
+After provisioning, profiles can use `{{infra.clusters.<name>.workloadStorage.bucket}}`, `.region` and `.roleArn`.
+
 ### Use cases — Manage use cases
 
 ```bash

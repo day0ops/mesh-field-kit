@@ -5,6 +5,7 @@ import { BaseProvisionerRunner } from './base.js';
 import { TerraformRunner, EnvFileWriter } from '../provisioner.js';
 import { CommandRunner, Logger } from '../common.js';
 import { nodeSleepScheduleVars } from '../node-sleep.js';
+import { workloadStorageVars } from '../workload-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -63,6 +64,7 @@ const PROVIDER_CONFIGS = {
         eks_private_nodes: config.privateNodes ?? false,
         ...config.nodeSleepVars,
         ...(config.enableVpcPeering ? { enable_vpc_peering: true } : {}),
+        ...config.workloadStorageVars,
       };
       if (config.team) vars.team = config.team;
       if (config.purpose) vars.purpose = config.purpose;
@@ -520,6 +522,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       nodeSleepVars: nodeSleepScheduleVars(provisioner, minNodes),
       privateNodes: nodesCfg.private,
       enableVpcPeering: provisioner.enable_vpc_peering,
+      workloadStorageVars: workloadStorageVars(provisioner),
       kubernetesVersion:
         provisioner.kubernetes_version || process.env.KUBERNETES_VERSION || undefined,
       enableDns64: provisioner.enable_dns64,
@@ -790,6 +793,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
 
       const network = await this.extractNetworkInfo(terraform, prefix, i);
       const iam = await this.extractIamInfo(terraform, prefix, i);
+      const workloadStorage = await this.extractWorkloadStorage(terraform, prefix, i);
 
       results.push({
         name: clusterLabel,
@@ -800,6 +804,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
         verified: false,
         ...(network ? { network } : {}),
         ...(iam ? { iam } : {}),
+        ...(workloadStorage ? { workloadStorage } : {}),
       });
     }
 
@@ -848,6 +853,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
 
         const network = await this.extractNetworkInfo(terraform, prefix, i);
         const iam = await this.extractIamInfo(terraform, prefix, i);
+        const workloadStorage = await this.extractWorkloadStorage(terraform, prefix, i);
 
         results.push({
           name: clusterLabel,
@@ -858,6 +864,7 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
           verified: false,
           ...(network ? { network } : {}),
           ...(iam ? { iam } : {}),
+          ...(workloadStorage ? { workloadStorage } : {}),
         });
       }
     }
@@ -944,6 +951,23 @@ export class TerraformCloudRunner extends BaseProvisionerRunner {
       };
     } catch {
       this.logWarn(`Could not extract IAM outputs for cluster index ${clusterIndex}`);
+      return null;
+    }
+  }
+
+  async extractWorkloadStorage(terraform, prefix, clusterIndex) {
+    try {
+      const [buckets, regions, roleArns] = await Promise.all(
+        ['bucket', 'bucket_region', 'identity_annotation_value'].map(output =>
+          terraform.getOutput(this.stateFile, `${prefix}_workload_storage_${output}`)
+        )
+      );
+      const bucket = buckets?.[clusterIndex]?.replace(/^s3:\/\//, '');
+      const region = regions?.[clusterIndex];
+      const roleArn = roleArns?.[clusterIndex];
+      return bucket && region && roleArn ? { bucket, region, roleArn } : null;
+    } catch {
+      this.logWarn(`Could not extract workload storage outputs for cluster index ${clusterIndex}`);
       return null;
     }
   }
@@ -1075,6 +1099,7 @@ function formatTfValue(value) {
   if (typeof value === 'string') return `"${value}"`;
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return `[${value.map(formatTfValue).join(', ')}]`;
   if (typeof value === 'object' && value !== null) {
     const entries = Object.entries(value)
       .map(([k, v]) => `    ${k} = ${formatTfValue(v)}`)
