@@ -10,7 +10,7 @@ import {
   waitForCaBundleConfigMap,
 } from '../../addons/telemetry/index.js';
 import { generate as telemetryRunbookGenerate } from '../../addons/telemetry/runbook.js';
-import { CommandRunner } from '../../src/lib/common.js';
+import { CommandRunner, KubernetesHelper } from '../../src/lib/common.js';
 import { Feature } from '../../src/lib/feature.js';
 
 test('TelemetryFeature openshift defaults to false', () => {
@@ -641,4 +641,15 @@ describe('installDatasources()', () => {
       tlsCACert: caCert,
     });
   });
+});
+
+// StatefulSets have no Ready condition, so `kubectl wait` always ran into its timeout.
+test('waitForStatefulSet follows the rollout', async () => {
+  const kubectl = spyOn(KubernetesHelper, 'kubectl').mockResolvedValue();
+  try {
+    await new TelemetryFeature('telemetry', {}).waitForStatefulSet('loki', 60);
+    expect(kubectl.mock.calls[0][0].slice(0, 3)).toEqual(['rollout', 'status', 'statefulset/loki']);
+  } finally {
+    kubectl.mockRestore();
+  }
 });

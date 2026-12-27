@@ -1592,8 +1592,8 @@ export class TelemetryFeature extends AddonFeature {
       await KubernetesHelper.kubectl(
         [
           ...ctxArgs,
-          'wait',
-          '--for=condition=ready',
+          'rollout',
+          'status',
           `statefulset/${name}`,
           '-n',
           this.namespace,
