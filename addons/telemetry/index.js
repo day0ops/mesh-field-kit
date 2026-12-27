@@ -10,6 +10,7 @@ import { readFile, readdir, writeFile, unlink } from 'fs/promises';
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { resolveChartVersions } from './versions.js';
+import { tempoS3Settings } from './tempo-s3.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -175,6 +176,11 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   enableMetrics: boolean,       // Default: true  — install Prometheus scrape configs
  *   metricsScrapeInterval: string, // Default: '30s'. For istiod, ztunnel, gateways and kgateway
  *   retention: string,            // Default: '120h' — metrics/logs/traces retention
+ *   tempoS3: {                    // Optional: keep traces in this S3 bucket instead of the in-cluster MinIO
+ *     bucket: string,             // Existing bucket. Its lifecycle is not managed here
+ *     region: string,
+ *     roleArn: string,            // IAM role for the `tempo` service account (IRSA)
+ *   },
  *   grafanaServiceType: string,   // Default: 'ClusterIP'
  *   nodeSelector: object,         // Default: {}
  *   grafanaHostname: string,      // Optional: external-dns hostname for Grafana
@@ -226,6 +232,7 @@ export class TelemetryFeature extends AddonFeature {
       this.enableTraces = config.enableTraces !== false;
       this.enableMetrics = config.enableMetrics !== false;
       this.retention = config.retention || '120h';
+      this.tempoS3 = config.tempoS3 || null;
       this.grafanaServiceType = config.grafanaServiceType || 'ClusterIP';
       this.nodeSelector = config.nodeSelector || {};
       this.sourceRanges = config.sourceRanges || null;
@@ -253,6 +260,12 @@ export class TelemetryFeature extends AddonFeature {
         throw new Error(`telemetry agent mode requires: ${missing.join(', ')}`);
       }
       return true;
+    }
+    if (this.tempoS3) {
+      const missing = ['bucket', 'region', 'roleArn'].filter(f => !this.tempoS3[f]);
+      if (missing.length) {
+        throw new Error(`telemetry tempoS3 requires: ${missing.join(', ')}`);
+      }
     }
     if (!['embedded', 'managed'].includes(this.prometheusMode)) {
       throw new Error(
@@ -860,12 +873,17 @@ export class TelemetryFeature extends AddonFeature {
             `metricsGenerator.persistence.storageClass=${this.storageClass}`,
             '--set',
             `metricsGenerator.persistence.size=${this.storageSize}`,
+          ]
+        : []),
+      ...(this.storageClass && !this.tempoS3
+        ? [
             '--set',
             `minio.persistence.storageClass=${this.storageClass}`,
             '--set',
             `minio.persistence.size=${this.storageSize}`,
           ]
         : []),
+      ...(this.tempoS3 ? tempoS3Settings(this.tempoS3).flatMap(setting => ['--set', setting]) : []),
       ...(this.kubeContext ? ['--kube-context', this.kubeContext] : []),
     ];
     await KubernetesHelper.helm(helmArgs, { spinner: this.spinner });

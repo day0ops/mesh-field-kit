@@ -42,6 +42,7 @@ Options set under `config` on an addon in a profile:
 | ----------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `kgateway`  | `ingressUseWaypoint`    | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer |
 | `telemetry` | `metricsScrapeInterval` | `30s`   | How often the collector scrapes istiod, ztunnel, gateways and kgateway. Container metrics stay at `30s`                        |
+| `telemetry` | `tempoS3`               | unset   | `bucket`, `region` and `roleArn` of an existing S3 bucket for traces. Without it, traces stay in a MinIO inside the cluster    |
 
 ## Environment Variables
 

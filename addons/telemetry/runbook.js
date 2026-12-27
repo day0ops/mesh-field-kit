@@ -3,6 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { resolveChartVersions } from './versions.js';
+import { tempoS3Settings } from './tempo-s3.js';
 import { TemplateResolver } from '../../src/lib/template-resolver.js';
 import { nlbSourceRangeAnnotations } from '../../src/lib/common.js';
 import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
@@ -127,6 +128,16 @@ async function _generateGateway(addonCfg, clusterName, env) {
   const storageClass = cfg.storageClass || 'standard';
   const storageSize = cfg.storageSize || '50Gi';
   const retention = cfg.retention || '120h';
+  const tempoStorageFlags = (
+    cfg.tempoS3
+      ? tempoS3Settings({
+          ...cfg.tempoS3,
+          roleArn: tpl(cfg.tempoS3.roleArn, '<TEMPO_IAM_ROLE_ARN>'),
+        }).map(setting => `'${setting}'`)
+      : [`minio.persistence.storageClass=${storageClass}`, `minio.persistence.size=${storageSize}`]
+  )
+    .map(setting => `  --set ${setting} \\`)
+    .join('\n');
   const openshift = (addonCfg.platform || cfg.platform) === 'openshift';
   const grafanaHostname =
     tpl(cfg.grafanaHostname, env.spec.domains?.core?.grafana) || 'grafana.example.com';
@@ -436,8 +447,7 @@ helm upgrade --install tempo grafana/tempo-distributed \\
   --set compactor.persistence.enabled=true \\
   --set compactor.persistence.storageClass=${storageClass} \\
   --set compactor.persistence.size=${storageSize} \\
-  --set minio.persistence.storageClass=${storageClass} \\
-  --set minio.persistence.size=${storageSize} \\
+${tempoStorageFlags}
   --set compactor.config.compaction.block_retention=${retention} \\
   --create-namespace \\
   -f - <<'EOF'

@@ -721,4 +721,55 @@ describe('Tempo trace storage', () => {
     expect(tempo).not.toContain('--wait');
     expect(tempo).toContain('rollout status deployment,statefulset');
   });
+
+  const tempoS3 = {
+    bucket: 'demo-traces',
+    region: 'ap-southeast-2',
+    roleArn: 'arn:aws:iam::111111111111:role/tempo',
+  };
+  const s3Settings = [
+    'minio.enabled=false',
+    'storage.trace.s3.bucket=demo-traces',
+    'storage.trace.s3.region=ap-southeast-2',
+    'storage.trace.s3.endpoint=s3.ap-southeast-2.amazonaws.com',
+    'storage.trace.s3.insecure=false',
+    'storage.trace.s3.access_key=null',
+    'storage.trace.s3.secret_key=null',
+    'serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=arn:aws:iam::111111111111:role/tempo',
+  ];
+
+  test('tempoS3 replaces MinIO with the bucket and role', async () => {
+    const args = await installArgs({ tempoS3, storageClass: 'gp3' });
+    for (const setting of s3Settings) expect(args).toContain(setting);
+    expect(args.some(arg => arg.startsWith('minio.persistence'))).toBe(false);
+  });
+
+  test('the runbook uses the bucket and role of tempoS3', async () => {
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { tempoS3 } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    for (const setting of s3Settings) expect(md).toContain(`--set '${setting}'`);
+    expect(md).not.toContain('--set minio.persistence.storageClass');
+  });
+
+  test('the runbook names the role when the profile takes it from the infra', async () => {
+    const roleArn = '{{infra.clusters.east.iam.tempoRoleArn}}';
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { tempoS3: { ...tempoS3, roleArn } } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    expect(md).toContain('role-arn=<TEMPO_IAM_ROLE_ARN>');
+  });
+
+  test('validate names the missing tempoS3 settings', () => {
+    const f = new TelemetryFeature('telemetry', { tempoS3: { bucket: 'demo-traces' } });
+    expect(() => f.validate()).toThrow('telemetry tempoS3 requires: region, roleArn');
+  });
 });
