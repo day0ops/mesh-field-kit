@@ -22,6 +22,7 @@ const infraState = {
       name,
       cluster: `eks-${name}`,
       iam: { albControllerRoleArn: `arn:${name}` },
+      workloadStorage: { bucket: `${name}-storage`, region: 'sydney', roleArn: `arn:${name}-s3` },
     })),
   },
 };
@@ -95,6 +96,7 @@ test('east gets the add-ons Hail needs, fully resolved', () => {
     metricsScrapeInterval: '10s',
     database: { storageClass: 'gp3' },
     grafanaServiceType: 'LoadBalancer',
+    tempoS3: { bucket: 'east-storage', region: 'sydney', roleArn: 'arn:east-s3' },
     sourceRanges: environment.spec.security.vpnSourceRanges,
   });
   expect(telemetry.config.sourceRanges.length).toBeGreaterThan(0);
@@ -116,7 +118,7 @@ test('the shared add-on settings match the single-cluster kgateway profile', () 
   const telemetry = settings(ours, 'telemetry');
   expect({
     ...telemetry,
-    config: { ...telemetry.config, metricsScrapeInterval: undefined },
+    config: { ...telemetry.config, metricsScrapeInterval: undefined, tempoS3: undefined },
   }).toEqual(settings(single, 'telemetry'));
 });
 

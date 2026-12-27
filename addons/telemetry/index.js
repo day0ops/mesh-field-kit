@@ -262,7 +262,10 @@ export class TelemetryFeature extends AddonFeature {
       return true;
     }
     if (this.tempoS3) {
-      const missing = ['bucket', 'region', 'roleArn'].filter(f => !this.tempoS3[f]);
+      // A leftover {{...}} means the infra has no workload storage
+      const missing = ['bucket', 'region', 'roleArn'].filter(
+        f => !this.tempoS3[f] || this.tempoS3[f].includes('{{')
+      );
       if (missing.length) {
         throw new Error(`telemetry tempoS3 requires: ${missing.join(', ')}`);
       }

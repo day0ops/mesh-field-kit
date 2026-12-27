@@ -12,6 +12,12 @@ spec:
   settings:
     # Changing this on provisioned clusters replaces them, because each cluster gets its own VPC CIDR block
     enable_vpc_peering: true
+    # Trace storage for the Hail profile. Tempo 2.9 does not know ap-southeast-6, the region of the clusters
+    enable_workload_storage: true
+    workload_storage_ksa_namespace: telemetry
+    workload_storage_ksa_name: [tempo]
+    workload_storage_region: ap-southeast-2
+    workload_storage_force_destroy: true
     nodes:
       desired: 3
       min: 0

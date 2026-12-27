@@ -768,6 +768,12 @@ describe('Tempo trace storage', () => {
     expect(md).toContain('role-arn=<TEMPO_IAM_ROLE_ARN>');
   });
 
+  test('validate refuses tempoS3 settings the infra could not fill in', () => {
+    const bucket = '{{infra.clusters.east.workloadStorage.bucket}}';
+    const f = new TelemetryFeature('telemetry', { tempoS3: { ...tempoS3, bucket } });
+    expect(() => f.validate()).toThrow('telemetry tempoS3 requires: bucket');
+  });
+
   test('validate names the missing tempoS3 settings', () => {
     const f = new TelemetryFeature('telemetry', { tempoS3: { bucket: 'demo-traces' } });
     expect(() => f.validate()).toThrow('telemetry tempoS3 requires: region, roleArn');

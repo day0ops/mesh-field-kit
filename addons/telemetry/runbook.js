@@ -131,7 +131,8 @@ async function _generateGateway(addonCfg, clusterName, env) {
   const tempoStorageFlags = (
     cfg.tempoS3
       ? tempoS3Settings({
-          ...cfg.tempoS3,
+          bucket: tpl(cfg.tempoS3.bucket, '<TEMPO_BUCKET>'),
+          region: tpl(cfg.tempoS3.region, '<TEMPO_BUCKET_REGION>'),
           roleArn: tpl(cfg.tempoS3.roleArn, '<TEMPO_IAM_ROLE_ARN>'),
         }).map(setting => `'${setting}'`)
       : [`minio.persistence.storageClass=${storageClass}`, `minio.persistence.size=${storageSize}`]

@@ -184,6 +184,10 @@ spec:
                 storageClass: gp3
                 storageSize: 100Gi
               retention: 120h
+              tempoS3:
+                bucket: '{{infra.clusters.east.workloadStorage.bucket}}'
+                region: '{{infra.clusters.east.workloadStorage.region}}'
+                roleArn: '{{infra.clusters.east.workloadStorage.roleArn}}'
               metricsScrapeInterval: 10s
               grafanaServiceType: LoadBalancer
               grafanaHostname: '{{env.domains.core.grafana}}'
