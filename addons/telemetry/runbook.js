@@ -436,11 +436,17 @@ helm upgrade --install tempo grafana/tempo-distributed \\
   --set compactor.persistence.enabled=true \\
   --set compactor.persistence.storageClass=${storageClass} \\
   --set compactor.persistence.size=${storageSize} \\
+  --set minio.persistence.storageClass=${storageClass} \\
+  --set minio.persistence.size=${storageSize} \\
+  --set compactor.config.compaction.block_retention=${retention} \\
   --create-namespace \\
-  --wait \\
   -f - <<'EOF'
 ${tempoValues.trimEnd()}
 EOF
+
+# Tempo restarts until the chart has created its MinIO bucket
+kubectl --context=${ctx} rollout status deployment,statefulset \\
+  -l app.kubernetes.io/instance=tempo -n ${ns} --timeout=300s
 \`\`\`
 
 Install Grafana Loki (log aggregation):

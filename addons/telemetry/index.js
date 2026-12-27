@@ -832,7 +832,8 @@ export class TelemetryFeature extends AddonFeature {
       '-f',
       join(CONFIG_DIR, 'tempo-values.yaml'),
       '--create-namespace',
-      '--wait',
+      '--set',
+      `compactor.config.compaction.block_retention=${this.retention}`,
       ...(this.tempoHostname
         ? [
             '--set',
@@ -859,6 +860,10 @@ export class TelemetryFeature extends AddonFeature {
             `metricsGenerator.persistence.storageClass=${this.storageClass}`,
             '--set',
             `metricsGenerator.persistence.size=${this.storageSize}`,
+            '--set',
+            `minio.persistence.storageClass=${this.storageClass}`,
+            '--set',
+            `minio.persistence.size=${this.storageSize}`,
           ]
         : []),
       ...(this.kubeContext ? ['--kube-context', this.kubeContext] : []),
@@ -866,8 +871,22 @@ export class TelemetryFeature extends AddonFeature {
     await KubernetesHelper.helm(helmArgs, { spinner: this.spinner });
     await KubernetesHelper.assertHelmDeployed('tempo', this.namespace, this.kubeContext);
 
-    await this.waitForDeployment('tempo-distributor', 120);
-    await this.waitForDeployment('tempo-query-frontend', 120);
+    // Not helm --wait: the chart creates the MinIO bucket in a hook that runs
+    // after the wait, and Tempo cannot become ready without it.
+    await KubernetesHelper.kubectl(
+      [
+        ...(this.kubeContext ? [`--context=${this.kubeContext}`] : []),
+        'rollout',
+        'status',
+        'deployment,statefulset',
+        '-l',
+        'app.kubernetes.io/instance=tempo',
+        '-n',
+        this.namespace,
+        '--timeout=300s',
+      ],
+      { spinner: this.spinner }
+    );
     this.log('Tempo installed', 'info');
   }
 

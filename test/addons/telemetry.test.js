@@ -653,3 +653,72 @@ test('waitForStatefulSet follows the rollout', async () => {
     kubectl.mockRestore();
   }
 });
+
+describe('Tempo trace storage', () => {
+  let spies;
+
+  beforeEach(() => {
+    spies = [
+      spyOn(CommandRunner, 'run').mockResolvedValue({ stdout: '' }),
+      spyOn(KubernetesHelper, 'helm').mockResolvedValue(),
+      spyOn(KubernetesHelper, 'assertHelmDeployed').mockResolvedValue(),
+      spyOn(KubernetesHelper, 'kubectl').mockResolvedValue(),
+    ];
+  });
+
+  afterEach(() => spies.forEach(spy => spy.mockRestore()));
+
+  const installArgs = async config => {
+    await new TelemetryFeature('telemetry', config).installTempo();
+    return KubernetesHelper.helm.mock.calls[0][0];
+  };
+
+  test('the values keep traces in the MinIO of the release', () => {
+    const values = yaml.load(readFileSync(join(CONFIG_DIR, 'tempo-values.yaml'), 'utf8'));
+    expect(values.minio.enabled).toBe(true);
+    expect(values.storage.trace.backend).toBe('s3');
+    expect(values.storage.trace.s3.bucket).toBe('tempo-traces');
+  });
+
+  // Both MinIO charts default to `minio-sa`, and Helm refuses a name another release owns.
+  test('its MinIO does not share a service account with the one of Loki', () => {
+    const values = yaml.load(readFileSync(join(CONFIG_DIR, 'tempo-values.yaml'), 'utf8'));
+    expect(values.minio.serviceAccount.name).toBe('tempo-minio');
+  });
+
+  test('MinIO gets the storage class and size of the profile', async () => {
+    const args = await installArgs({ storageClass: 'gp3', storageSize: '20Gi' });
+    expect(args).toContain('minio.persistence.storageClass=gp3');
+    expect(args).toContain('minio.persistence.size=20Gi');
+  });
+
+  test('traces are kept for the configured retention', async () => {
+    expect(await installArgs({ retention: '24h' })).toContain(
+      'compactor.config.compaction.block_retention=24h'
+    );
+  });
+
+  // Helm creates the bucket after --wait returns, and Tempo needs it to become ready.
+  test('Helm does not wait for Tempo, the add-on does', async () => {
+    expect(await installArgs({})).not.toContain('--wait');
+    expect(KubernetesHelper.kubectl.mock.calls[0][0].join(' ')).toContain(
+      'rollout status deployment,statefulset -l app.kubernetes.io/instance=tempo'
+    );
+  });
+
+  test('the runbook installs Tempo the same way', async () => {
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { storageClass: 'gp3', storageSize: '20Gi', retention: '24h' } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    const tempo = md.split('--install tempo ')[1].split('--install loki ')[0];
+    expect(tempo).toContain('--set minio.persistence.storageClass=gp3');
+    expect(tempo).toContain('--set minio.persistence.size=20Gi');
+    expect(tempo).toContain('--set compactor.config.compaction.block_retention=24h');
+    expect(tempo).not.toContain('--wait');
+    expect(tempo).toContain('rollout status deployment,statefulset');
+  });
+});
