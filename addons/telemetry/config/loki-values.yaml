@@ -43,6 +43,7 @@ minio:
   mode: standalone
   size: 10Gi
   accessMode: ReadWriteOnce
+  priorityClassName: telemetry-pinned
 
 monitoring:
   selfMonitoring:
@@ -54,6 +55,7 @@ deploymentMode: SingleBinary
 
 singleBinary:
   replicas: 1
+  priorityClassName: telemetry-pinned
   resources:
     requests:
       cpu: '500m'

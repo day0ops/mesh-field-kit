@@ -110,6 +110,7 @@ async function _generateGateway(addonCfg, clusterName, env) {
     tracesValuesRaw,
     gatewayValuesRaw,
     datasourcesYamlRaw,
+    priorityClass,
   ] = await Promise.all([
     readConfig('tempo-values.yaml'),
     readConfig('loki-values.yaml'),
@@ -120,6 +121,7 @@ async function _generateGateway(addonCfg, clusterName, env) {
     readConfig('otel-traces-values.yaml'),
     readConfig(gatewayValuesFile),
     readConfig('grafana-datasources.yaml'),
+    readConfig('priority-class.yaml'),
   ]);
 
   const ns = addonCfg.namespace || 'telemetry';
@@ -435,6 +437,14 @@ kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubec
 kubectl --context=${ctx} label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite
 \`\`\`
 
+Create the priority class for the pods that cannot move to another node:
+
+\`\`\`bash
+kubectl --context=${ctx} apply -f - <<'EOF'
+${priorityClass.trimEnd()}
+EOF
+\`\`\`
+
 Install Grafana Tempo Distributed (trace aggregation, OTLP receiver):
 
 \`\`\`bash
@@ -610,12 +620,14 @@ ${globalExportSection}`;
 }
 
 async function _generateAgent(addonCfg, clusterName, _env) {
-  const [metricsValuesRaw, logsValuesRaw, tracesValuesRaw, alloyValuesRaw] = await Promise.all([
-    readConfig('otel-metrics-agent-values.yaml'),
-    readConfig('otel-logs-agent-values.yaml'),
-    readConfig('otel-traces-agent-values.yaml'),
-    readConfig('alloy-agent-values.yaml'),
-  ]);
+  const [metricsValuesRaw, logsValuesRaw, tracesValuesRaw, alloyValuesRaw, priorityClass] =
+    await Promise.all([
+      readConfig('otel-metrics-agent-values.yaml'),
+      readConfig('otel-logs-agent-values.yaml'),
+      readConfig('otel-traces-agent-values.yaml'),
+      readConfig('alloy-agent-values.yaml'),
+      readConfig('priority-class.yaml'),
+    ]);
 
   const cfg = addonCfg.config || {};
   const ns = addonCfg.namespace || 'telemetry';
@@ -645,6 +657,14 @@ Label namespace for Ambient mesh (required for cross-cluster \`mesh.internal\` D
 \`\`\`bash
 kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubectl --context=${ctx} apply -f -
 kubectl --context=${ctx} label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite
+\`\`\`
+
+Create the priority class for the pods that cannot move to another node:
+
+\`\`\`bash
+kubectl --context=${ctx} apply -f - <<'EOF'
+${priorityClass.trimEnd()}
+EOF
 \`\`\`
 
 \`\`\`bash

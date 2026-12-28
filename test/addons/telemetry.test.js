@@ -779,3 +779,32 @@ describe('Tempo trace storage', () => {
     expect(() => f.validate()).toThrow('telemetry tempoS3 requires: region, roleArn');
   });
 });
+
+// After a wake the first node fills up, and pods tied to it by a disk or as a DaemonSet got stuck.
+describe('priority of the pods that cannot move', () => {
+  const values = name => yaml.load(readFileSync(join(CONFIG_DIR, `${name}.yaml`), 'utf8'));
+  const { metadata, value } = values('priority-class');
+
+  test('every one of them uses the priority class', () => {
+    expect(value).toBeGreaterThan(0);
+    const names = [
+      values('prometheus-values').prometheus.prometheusSpec,
+      values('loki-values').singleBinary,
+      values('loki-values').minio,
+      values('tempo-values').ingester,
+      values('tempo-values').minio,
+      values('alloy-values').controller,
+      values('alloy-agent-values').controller,
+    ].map(v => v.priorityClassName);
+    expect(new Set(names)).toEqual(new Set([metadata.name]));
+  });
+
+  test.each([
+    ['full', {}],
+    ['agent', { mode: 'agent', otelGatewayEndpoint: 'gw:4317', lokiPushUrl: 'http://loki' }],
+  ])('the runbook creates it before the charts in %s mode', async (_mode, config) => {
+    const md = await telemetryRunbookGenerate(1, { config }, 'my-cluster', {}, { spec: {} });
+    expect(md.indexOf('kind: PriorityClass')).toBeGreaterThan(0);
+    expect(md.indexOf('kind: PriorityClass')).toBeLessThan(md.indexOf('helm upgrade'));
+  });
+});

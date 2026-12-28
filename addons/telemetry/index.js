@@ -16,6 +16,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const CONFIG_DIR = join(__dirname, 'config');
 const DASHBOARDS_DIR = join(__dirname, 'dashboards');
+const PRIORITY_CLASS = 'telemetry-pinned';
 
 // Helm chart repo
 const OTEL_HELM_REPO = 'https://open-telemetry.github.io/opentelemetry-helm-charts';
@@ -485,6 +486,7 @@ export class TelemetryFeature extends AddonFeature {
       { quiet: true }
     );
     this.log(`Namespace '${this.namespace}' ready`, 'info');
+    await this.applyMultiDocYamlFile('priority-class.yaml', this.kubeContext);
 
     if (this.prometheusMode === 'managed') {
       await this.#enableUserWorkloadMonitoring();
@@ -704,6 +706,7 @@ export class TelemetryFeature extends AddonFeature {
       { quiet: true }
     );
     this.log(`Namespace '${this.namespace}' ready`, 'info');
+    await this.applyMultiDocYamlFile('priority-class.yaml', this.kubeContext);
 
     const helmCtxArgs = this.kubeContext ? ['--kube-context', this.kubeContext] : [];
     const replacements = {
@@ -1576,6 +1579,13 @@ export class TelemetryFeature extends AddonFeature {
       this.namespace,
       '--ignore-not-found=true',
     ]);
+    await KubernetesHelper.kubectl([
+      ...ctxArgs,
+      'delete',
+      'priorityclass',
+      PRIORITY_CLASS,
+      '--ignore-not-found=true',
+    ]);
 
     this.log('Telemetry stack cleaned up', 'success');
   }
@@ -1606,6 +1616,13 @@ export class TelemetryFeature extends AddonFeature {
       'delete',
       'namespace',
       this.namespace,
+      '--ignore-not-found=true',
+    ]);
+    await KubernetesHelper.kubectl([
+      ...ctxArgs,
+      'delete',
+      'priorityclass',
+      PRIORITY_CLASS,
       '--ignore-not-found=true',
     ]);
 

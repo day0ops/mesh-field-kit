@@ -5,6 +5,7 @@
 # cannot see a trace once the ingester has flushed it, after about 30 minutes.
 minio:
   enabled: true
+  priorityClassName: telemetry-pinned
   # The chart's own MinIO images can no longer be pulled. These are the ones
   # the Loki chart uses.
   image:
@@ -37,6 +38,7 @@ traces:
 # Minimal replica config for demo environments (single-node/small clusters)
 ingester:
   replicas: 1
+  priorityClassName: telemetry-pinned
   persistence:
     enabled: true
   config:
