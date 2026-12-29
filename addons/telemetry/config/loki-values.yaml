@@ -90,7 +90,10 @@ bloomCompactor:
 bloomGateway:
   replicas: 0
 
-canary:
+lokiCanary:
+  enabled: false
+# The chart's Helm test needs the canary.
+test:
   enabled: false
 gateway:
   enabled: false

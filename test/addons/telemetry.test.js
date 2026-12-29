@@ -799,6 +799,13 @@ describe('priority of the pods that cannot move', () => {
     expect(new Set(names)).toEqual(new Set([metadata.name]));
   });
 
+  test('Loki runs without its canary, which needs a slot on every node', () => {
+    const { lokiCanary, test: helmTest } = values('loki-values');
+    expect(lokiCanary.enabled).toBe(false);
+    // The chart refuses to render its Helm test without the canary.
+    expect(helmTest.enabled).toBe(false);
+  });
+
   test.each([
     ['full', {}],
     ['agent', { mode: 'agent', otelGatewayEndpoint: 'gw:4317', lokiPushUrl: 'http://loki' }],
