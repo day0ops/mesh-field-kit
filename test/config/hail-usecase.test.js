@@ -52,7 +52,7 @@ test('tracing matches the provider and Istio version the profile installs', () =
 test('it installs the published chart and waits for both Gateways', async () => {
   const commands = (await plan(1)).map(s => s.command);
   expect(commands.find(c => c.includes('upgrade --install'))).toContain(
-    'upgrade --install hail oci://australia-southeast1-docker.pkg.dev/field-engineering-apac/kasunt/charts/hail --version 0.1.3 --namespace rideshare'
+    'upgrade --install hail oci://australia-southeast1-docker.pkg.dev/field-engineering-apac/kasunt/charts/hail --version 0.1.4 --namespace rideshare'
   );
   expect(commands.join('\n')).toContain('Programmed gateway/ingress');
   expect(commands.join('\n')).toContain('Programmed gateway/waypoint');
