@@ -23,7 +23,7 @@ config:
       config:
         scrape_configs:
           - job_name: istiod
-            scrape_interval: 30s
+            scrape_interval: '{{METRICS_SCRAPE_INTERVAL}}'
             honor_labels: true
             kubernetes_sd_configs:
               - role: pod
@@ -57,7 +57,7 @@ config:
       config:
         scrape_configs:
           - job_name: ztunnel
-            scrape_interval: 30s
+            scrape_interval: '{{METRICS_SCRAPE_INTERVAL}}'
             honor_labels: true
             kubernetes_sd_configs:
               - role: pod
@@ -106,7 +106,7 @@ config:
       config:
         scrape_configs:
           - job_name: gateway
-            scrape_interval: 30s
+            scrape_interval: '{{METRICS_SCRAPE_INTERVAL}}'
             honor_labels: true
             kubernetes_sd_configs:
               - role: pod
@@ -157,7 +157,7 @@ config:
           # Data plane (gateway pods) already covered by prometheus/gateway via gateway.networking.k8s.io/gateway-name label.
           # This job scrapes only the kgateway controller pod (label: kgateway=kgateway).
           - job_name: kgateway-controlplane
-            scrape_interval: 30s
+            scrape_interval: '{{METRICS_SCRAPE_INTERVAL}}'
             honor_labels: true
             kubernetes_sd_configs:
               - role: pod

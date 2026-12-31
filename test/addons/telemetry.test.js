@@ -10,7 +10,7 @@ import {
   waitForCaBundleConfigMap,
 } from '../../addons/telemetry/index.js';
 import { generate as telemetryRunbookGenerate } from '../../addons/telemetry/runbook.js';
-import { CommandRunner } from '../../src/lib/common.js';
+import { CommandRunner, KubernetesHelper } from '../../src/lib/common.js';
 import { Feature } from '../../src/lib/feature.js';
 
 test('TelemetryFeature openshift defaults to false', () => {
@@ -365,6 +365,59 @@ describe('installOtelCollectors() metrics values file selection', () => {
   });
 });
 
+describe('metricsScrapeInterval', () => {
+  const MESH_JOBS = ['istiod', 'ztunnel', 'gateway', 'kgateway-controlplane'];
+  const scrapeIntervals = values =>
+    Object.fromEntries(
+      Object.values(yaml.load(values).config.receivers)
+        .flatMap(receiver => receiver.config.scrape_configs)
+        .map(job => [job.job_name, job.scrape_interval])
+    );
+  const expected = interval => ({
+    ...Object.fromEntries(MESH_JOBS.map(job => [job, interval])),
+    'kubernetes-cadvisor': '30s',
+  });
+  // What each mode installs, and what its runbook tells the reader to install.
+  const MODES = [
+    ['embedded', {}],
+    ['managed', { prometheusMode: 'managed', platform: 'openshift' }],
+    ['agent', { mode: 'agent', otelGatewayEndpoint: 'gw:4317', lokiPushUrl: 'http://loki' }],
+  ];
+
+  let spies;
+  let metricsValues;
+  beforeEach(() => {
+    spies = [
+      spyOn(TelemetryFeature.prototype, 'installOtelChart').mockImplementation(
+        async (release, values) => {
+          if (release === 'opentelemetry-collector-metrics') metricsValues = values;
+        }
+      ),
+      spyOn(TelemetryFeature.prototype, 'installAlloyAgent').mockResolvedValue(),
+      spyOn(CommandRunner, 'run').mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
+    ];
+  });
+  afterEach(() => spies.forEach(spy => spy.mockRestore()));
+
+  for (const [mode, config] of MODES) {
+    test.each([
+      [undefined, '30s'],
+      ['10s', '10s'],
+    ])(`${mode} mode with %j scrapes the mesh every %s`, async (interval, result) => {
+      const cfg = { ...config, ...(interval && { metricsScrapeInterval: interval }) };
+      const f = new TelemetryFeature('telemetry', cfg);
+      await (f.mode === 'agent' ? f.deployAgent() : f.installOtelCollectors());
+      expect(scrapeIntervals(metricsValues)).toEqual(expected(result));
+
+      const md = await telemetryRunbookGenerate(1, { config: cfg }, 'c', {}, { spec: {} });
+      const [, values] = md.match(
+        /install opentelemetry-collector-metrics [\s\S]*?<<'EOF'\n([\s\S]*?)\nEOF/
+      );
+      expect(scrapeIntervals(values)).toEqual(expected(result));
+    });
+  }
+});
+
 describe('installOtelGateway() gateway values file selection', () => {
   let installOtelChartSpy;
   let calls;
@@ -587,5 +640,178 @@ describe('installDatasources()', () => {
       httpHeaderValue1: 'Bearer fake-sa-token',
       tlsCACert: caCert,
     });
+  });
+});
+
+// StatefulSets have no Ready condition, so `kubectl wait` always ran into its timeout.
+test('waitForStatefulSet follows the rollout', async () => {
+  const kubectl = spyOn(KubernetesHelper, 'kubectl').mockResolvedValue();
+  try {
+    await new TelemetryFeature('telemetry', {}).waitForStatefulSet('loki', 60);
+    expect(kubectl.mock.calls[0][0].slice(0, 3)).toEqual(['rollout', 'status', 'statefulset/loki']);
+  } finally {
+    kubectl.mockRestore();
+  }
+});
+
+describe('Tempo trace storage', () => {
+  let spies;
+
+  beforeEach(() => {
+    spies = [
+      spyOn(CommandRunner, 'run').mockResolvedValue({ stdout: '' }),
+      spyOn(KubernetesHelper, 'helm').mockResolvedValue(),
+      spyOn(KubernetesHelper, 'assertHelmDeployed').mockResolvedValue(),
+      spyOn(KubernetesHelper, 'kubectl').mockResolvedValue(),
+    ];
+  });
+
+  afterEach(() => spies.forEach(spy => spy.mockRestore()));
+
+  const installArgs = async config => {
+    await new TelemetryFeature('telemetry', config).installTempo();
+    return KubernetesHelper.helm.mock.calls[0][0];
+  };
+
+  test('the values keep traces in the MinIO of the release', () => {
+    const values = yaml.load(readFileSync(join(CONFIG_DIR, 'tempo-values.yaml'), 'utf8'));
+    expect(values.minio.enabled).toBe(true);
+    expect(values.storage.trace.backend).toBe('s3');
+    expect(values.storage.trace.s3.bucket).toBe('tempo-traces');
+  });
+
+  // Both MinIO charts default to `minio-sa`, and Helm refuses a name another release owns.
+  test('its MinIO does not share a service account with the one of Loki', () => {
+    const values = yaml.load(readFileSync(join(CONFIG_DIR, 'tempo-values.yaml'), 'utf8'));
+    expect(values.minio.serviceAccount.name).toBe('tempo-minio');
+  });
+
+  test('MinIO gets the storage class and size of the profile', async () => {
+    const args = await installArgs({ storageClass: 'gp3', storageSize: '20Gi' });
+    expect(args).toContain('minio.persistence.storageClass=gp3');
+    expect(args).toContain('minio.persistence.size=20Gi');
+  });
+
+  test('traces are kept for the configured retention', async () => {
+    expect(await installArgs({ retention: '24h' })).toContain(
+      'compactor.config.compaction.block_retention=24h'
+    );
+  });
+
+  // Helm creates the bucket after --wait returns, and Tempo needs it to become ready.
+  test('Helm does not wait for Tempo, the add-on does', async () => {
+    expect(await installArgs({})).not.toContain('--wait');
+    expect(KubernetesHelper.kubectl.mock.calls[0][0].join(' ')).toContain(
+      'rollout status deployment,statefulset -l app.kubernetes.io/instance=tempo'
+    );
+  });
+
+  test('the runbook installs Tempo the same way', async () => {
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { storageClass: 'gp3', storageSize: '20Gi', retention: '24h' } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    const tempo = md.split('--install tempo ')[1].split('--install loki ')[0];
+    expect(tempo).toContain('--set minio.persistence.storageClass=gp3');
+    expect(tempo).toContain('--set minio.persistence.size=20Gi');
+    expect(tempo).toContain('--set compactor.config.compaction.block_retention=24h');
+    expect(tempo).not.toContain('--wait');
+    expect(tempo).toContain('rollout status deployment,statefulset');
+  });
+
+  const tempoS3 = {
+    bucket: 'demo-traces',
+    region: 'ap-southeast-2',
+    roleArn: 'arn:aws:iam::111111111111:role/tempo',
+  };
+  const s3Settings = [
+    'minio.enabled=false',
+    'storage.trace.s3.bucket=demo-traces',
+    'storage.trace.s3.region=ap-southeast-2',
+    'storage.trace.s3.endpoint=s3.ap-southeast-2.amazonaws.com',
+    'storage.trace.s3.insecure=false',
+    'storage.trace.s3.access_key=null',
+    'storage.trace.s3.secret_key=null',
+    'serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=arn:aws:iam::111111111111:role/tempo',
+  ];
+
+  test('tempoS3 replaces MinIO with the bucket and role', async () => {
+    const args = await installArgs({ tempoS3, storageClass: 'gp3' });
+    for (const setting of s3Settings) expect(args).toContain(setting);
+    expect(args.some(arg => arg.startsWith('minio.persistence'))).toBe(false);
+  });
+
+  test('the runbook uses the bucket and role of tempoS3', async () => {
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { tempoS3 } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    for (const setting of s3Settings) expect(md).toContain(`--set '${setting}'`);
+    expect(md).not.toContain('--set minio.persistence.storageClass');
+  });
+
+  test('the runbook names the role when the profile takes it from the infra', async () => {
+    const roleArn = '{{infra.clusters.east.iam.tempoRoleArn}}';
+    const md = await telemetryRunbookGenerate(
+      1,
+      { config: { tempoS3: { ...tempoS3, roleArn } } },
+      'my-cluster',
+      {},
+      { spec: {} }
+    );
+    expect(md).toContain('role-arn=<TEMPO_IAM_ROLE_ARN>');
+  });
+
+  test('validate refuses tempoS3 settings the infra could not fill in', () => {
+    const bucket = '{{infra.clusters.east.workloadStorage.bucket}}';
+    const f = new TelemetryFeature('telemetry', { tempoS3: { ...tempoS3, bucket } });
+    expect(() => f.validate()).toThrow('telemetry tempoS3 requires: bucket');
+  });
+
+  test('validate names the missing tempoS3 settings', () => {
+    const f = new TelemetryFeature('telemetry', { tempoS3: { bucket: 'demo-traces' } });
+    expect(() => f.validate()).toThrow('telemetry tempoS3 requires: region, roleArn');
+  });
+});
+
+// After a wake the first node fills up, and pods tied to it by a disk or as a DaemonSet got stuck.
+describe('priority of the pods that cannot move', () => {
+  const values = name => yaml.load(readFileSync(join(CONFIG_DIR, `${name}.yaml`), 'utf8'));
+  const { metadata, value } = values('priority-class');
+
+  test('every one of them uses the priority class', () => {
+    expect(value).toBeGreaterThan(0);
+    const names = [
+      values('prometheus-values').prometheus.prometheusSpec,
+      values('loki-values').singleBinary,
+      values('loki-values').minio,
+      values('tempo-values').ingester,
+      values('tempo-values').minio,
+      values('alloy-values').controller,
+      values('alloy-agent-values').controller,
+    ].map(v => v.priorityClassName);
+    expect(new Set(names)).toEqual(new Set([metadata.name]));
+  });
+
+  test('Loki runs without its canary, which needs a slot on every node', () => {
+    const { lokiCanary, test: helmTest } = values('loki-values');
+    expect(lokiCanary.enabled).toBe(false);
+    // The chart refuses to render its Helm test without the canary.
+    expect(helmTest.enabled).toBe(false);
+  });
+
+  test.each([
+    ['full', {}],
+    ['agent', { mode: 'agent', otelGatewayEndpoint: 'gw:4317', lokiPushUrl: 'http://loki' }],
+  ])('the runbook creates it before the charts in %s mode', async (_mode, config) => {
+    const md = await telemetryRunbookGenerate(1, { config }, 'my-cluster', {}, { spec: {} });
+    expect(md.indexOf('kind: PriorityClass')).toBeGreaterThan(0);
+    expect(md.indexOf('kind: PriorityClass')).toBeLessThan(md.indexOf('helm upgrade'));
   });
 });

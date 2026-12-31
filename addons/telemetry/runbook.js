@@ -3,6 +3,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { resolveChartVersions } from './versions.js';
+import { tempoS3Settings } from './tempo-s3.js';
 import { TemplateResolver } from '../../src/lib/template-resolver.js';
 import { nlbSourceRangeAnnotations } from '../../src/lib/common.js';
 import { contextVar } from '../../src/lib/runbook-adapters/context-var.js';
@@ -109,6 +110,7 @@ async function _generateGateway(addonCfg, clusterName, env) {
     tracesValuesRaw,
     gatewayValuesRaw,
     datasourcesYamlRaw,
+    priorityClass,
   ] = await Promise.all([
     readConfig('tempo-values.yaml'),
     readConfig('loki-values.yaml'),
@@ -119,6 +121,7 @@ async function _generateGateway(addonCfg, clusterName, env) {
     readConfig('otel-traces-values.yaml'),
     readConfig(gatewayValuesFile),
     readConfig('grafana-datasources.yaml'),
+    readConfig('priority-class.yaml'),
   ]);
 
   const ns = addonCfg.namespace || 'telemetry';
@@ -127,6 +130,17 @@ async function _generateGateway(addonCfg, clusterName, env) {
   const storageClass = cfg.storageClass || 'standard';
   const storageSize = cfg.storageSize || '50Gi';
   const retention = cfg.retention || '120h';
+  const tempoStorageFlags = (
+    cfg.tempoS3
+      ? tempoS3Settings({
+          bucket: tpl(cfg.tempoS3.bucket, '<TEMPO_BUCKET>'),
+          region: tpl(cfg.tempoS3.region, '<TEMPO_BUCKET_REGION>'),
+          roleArn: tpl(cfg.tempoS3.roleArn, '<TEMPO_IAM_ROLE_ARN>'),
+        }).map(setting => `'${setting}'`)
+      : [`minio.persistence.storageClass=${storageClass}`, `minio.persistence.size=${storageSize}`]
+  )
+    .map(setting => `  --set ${setting} \\`)
+    .join('\n');
   const openshift = (addonCfg.platform || cfg.platform) === 'openshift';
   const grafanaHostname =
     tpl(cfg.grafanaHostname, env.spec.domains?.core?.grafana) || 'grafana.example.com';
@@ -157,7 +171,8 @@ ${Object.entries(nlbSourceRangeAnnotations(sourceRanges))
     s
       .replaceAll('{{TELEMETRY_NAMESPACE}}', ns)
       .replaceAll('{{SOLO_UI_NAMESPACE}}', soloUiNs)
-      .replaceAll('{{CLUSTER_NAME}}', clusterName);
+      .replaceAll('{{CLUSTER_NAME}}', clusterName)
+      .replaceAll('{{METRICS_SCRAPE_INTERVAL}}', cfg.metricsScrapeInterval || '30s');
 
   // Grafana's Prometheus datasource: in-cluster Prometheus (embedded) vs. OpenShift's
   // platform Thanos Querier authenticated with the token/CA cert minted further below (managed).
@@ -422,6 +437,14 @@ kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubec
 kubectl --context=${ctx} label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite
 \`\`\`
 
+Create the priority class for the pods that cannot move to another node:
+
+\`\`\`bash
+kubectl --context=${ctx} apply -f - <<'EOF'
+${priorityClass.trimEnd()}
+EOF
+\`\`\`
+
 Install Grafana Tempo Distributed (trace aggregation, OTLP receiver):
 
 \`\`\`bash
@@ -435,11 +458,16 @@ helm upgrade --install tempo grafana/tempo-distributed \\
   --set compactor.persistence.enabled=true \\
   --set compactor.persistence.storageClass=${storageClass} \\
   --set compactor.persistence.size=${storageSize} \\
+${tempoStorageFlags}
+  --set compactor.config.compaction.block_retention=${retention} \\
   --create-namespace \\
-  --wait \\
   -f - <<'EOF'
 ${tempoValues.trimEnd()}
 EOF
+
+# Tempo restarts until the chart has created its MinIO bucket
+kubectl --context=${ctx} rollout status deployment,statefulset \\
+  -l app.kubernetes.io/instance=tempo -n ${ns} --timeout=300s
 \`\`\`
 
 Install Grafana Loki (log aggregation):
@@ -592,12 +620,14 @@ ${globalExportSection}`;
 }
 
 async function _generateAgent(addonCfg, clusterName, _env) {
-  const [metricsValuesRaw, logsValuesRaw, tracesValuesRaw, alloyValuesRaw] = await Promise.all([
-    readConfig('otel-metrics-agent-values.yaml'),
-    readConfig('otel-logs-agent-values.yaml'),
-    readConfig('otel-traces-agent-values.yaml'),
-    readConfig('alloy-agent-values.yaml'),
-  ]);
+  const [metricsValuesRaw, logsValuesRaw, tracesValuesRaw, alloyValuesRaw, priorityClass] =
+    await Promise.all([
+      readConfig('otel-metrics-agent-values.yaml'),
+      readConfig('otel-logs-agent-values.yaml'),
+      readConfig('otel-traces-agent-values.yaml'),
+      readConfig('alloy-agent-values.yaml'),
+      readConfig('priority-class.yaml'),
+    ]);
 
   const cfg = addonCfg.config || {};
   const ns = addonCfg.namespace || 'telemetry';
@@ -612,7 +642,8 @@ async function _generateAgent(addonCfg, clusterName, _env) {
     s
       .replaceAll('{{CLUSTER_NAME}}', clusterName)
       .replaceAll('{{OTEL_GATEWAY_ENDPOINT}}', otelEndpoint)
-      .replaceAll('{{LOKI_PUSH_URL}}', lokiPushUrl);
+      .replaceAll('{{LOKI_PUSH_URL}}', lokiPushUrl)
+      .replaceAll('{{METRICS_SCRAPE_INTERVAL}}', cfg.metricsScrapeInterval || '30s');
 
   const metricsValues = fillAgent(metricsValuesRaw);
   const logsValues = fillAgent(logsValuesRaw);
@@ -626,6 +657,14 @@ Label namespace for Ambient mesh (required for cross-cluster \`mesh.internal\` D
 \`\`\`bash
 kubectl --context=${ctx} create namespace ${ns} --dry-run=client -o yaml | kubectl --context=${ctx} apply -f -
 kubectl --context=${ctx} label namespace ${ns} istio.io/dataplane-mode=ambient --overwrite
+\`\`\`
+
+Create the priority class for the pods that cannot move to another node:
+
+\`\`\`bash
+kubectl --context=${ctx} apply -f - <<'EOF'
+${priorityClass.trimEnd()}
+EOF
 \`\`\`
 
 \`\`\`bash

@@ -1,7 +1,7 @@
 // test/lib/runbook.test.js
 import { test, expect } from 'bun:test';
 import inquirer from 'inquirer';
-import { inferUsecaseScope } from '../../src/lib/runbook.js';
+import { inferUsecaseScope, usecasesInScope } from '../../src/lib/runbook.js';
 
 test('inferUsecaseScope returns single-cluster for a 1-cluster infra profile', () => {
   expect(inferUsecaseScope({ spec: { clusters: [{ name: 'east' }] } })).toBe('single-cluster');
@@ -275,4 +275,25 @@ test('scanHeadings shares uniqueness across pieces through one slugger', () => {
   const slugger = new HeadingSlugger();
   scanHeadings('### Steps', slugger);
   expect(scanHeadings('### Steps', slugger)[0].anchor).toBe('steps-1');
+});
+
+test('usecasesInScope keeps the folder of the profile and use cases made for its infra', () => {
+  const usecase = (scope, name, infra) => ({
+    _filePath: `config/usecases/${scope}/cat/${name}.yaml`,
+    metadata: { name },
+    spec: { infra },
+  });
+  const usecases = [
+    usecase('multi-cluster', 'failover'),
+    usecase('single-cluster', 'canary'),
+    usecase('single-cluster', 'one-cluster-of-two', 'two-clusters'),
+    usecase('single-cluster', 'elsewhere', 'other-infra'),
+  ];
+  const names = (name, count) =>
+    usecasesInScope(usecases, {
+      metadata: { name },
+      spec: { clusters: Array.from({ length: count }, (_, i) => ({ name: `c${i}` })) },
+    }).map(u => u.metadata.name);
+  expect(names('two-clusters', 2)).toEqual(['failover', 'one-cluster-of-two']);
+  expect(names('demo', 1)).toEqual(['canary', 'one-cluster-of-two', 'elsewhere']);
 });

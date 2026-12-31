@@ -1,0 +1,136 @@
+apiVersion: mesh.demo/v1
+kind: UseCase
+metadata:
+  name: hail
+  description: |
+    Hail, a ride-hailing demo (github.com/day0ops/hail), on the east cluster behind a public HTTPS address. Riders, simulated drivers and a presenter console show canary, retry, egress and zero-trust scenarios on an ambient mesh with a kgateway ingress.
+    - Requires the eks-multi-cluster-nodeport-peering-with-hail profile, and NetworkPolicy enforcement turned on in the cluster's network plugin
+    - Only the VPN ranges in the environment can reach the address. To let audience phones in, set loadBalancer.sourceRanges below to ['0.0.0.0/0'] and deploy again. The address is then public, so set it back and deploy again right after the event. The test address-limited-to-the-vpn fails until you do
+    - Passwords are generated in the cluster. FIXTURE_PASSWORD in the Secret rideshare-infra/keycloak-credentials signs in the demo users, such as ops for the console at /ops
+    - Cleaning up deletes all of Hail's namespaces and data
+
+spec:
+  infra: eks-multi-cluster-vpc-peering
+
+  clusters:
+    - name: east
+
+  features:
+    - name: tracing-provider
+      description: Send mesh traces to the telemetry stack's collector
+      clusters:
+        - name: east
+      config:
+        istioVersion: 1.30.5
+        otlpService: opentelemetry-collector-traces.telemetry.svc.cluster.local
+
+    - name: helm-release
+      description: Install the Hail chart
+      clusters:
+        - name: east
+      config:
+        releaseName: hail
+        chart: oci://australia-southeast1-docker.pkg.dev/field-engineering-apac/kasunt/charts/hail
+        version: 0.1.4
+        namespace: rideshare
+        # the chart contains its release namespace
+        adoptNamespace: true
+        waitForGateways: [ingress, waypoint]
+        loadBalancer:
+          valuesPath: gateway.service.annotations
+          sourceRanges: '{{env.security.vpnSourceRanges}}'
+        values:
+          mesh:
+            trustDomain: east.local
+          keycloak:
+            publicURL: 'https://{{env.domains.core.hail}}'
+            exposeAdmin: false
+          gateway:
+            service:
+              type: LoadBalancer
+            tls:
+              enabled: true
+              clusterIssuer: letsencrypt-dns
+          tracing:
+            backend:
+              name: opentelemetry-collector-traces
+              namespace: telemetry
+          prometheus:
+            url: http://kube-prometheus-stack-prometheus.telemetry.svc.cluster.local:9090
+            namespace: telemetry
+            serviceAccount: kube-prometheus-stack-prometheus
+            podLabels:
+              app.kubernetes.io/name: prometheus
+            podMonitor:
+              enabled: true
+          history:
+            seedTimeZone: Pacific/Auckland
+
+  tests:
+    - name: web-app-over-https
+      description: The web app answers on the public hostname with a trusted certificate. The first run waits for the DNS record and the load balancer
+      steps:
+        - action: exec
+          command: curl -sf -o /dev/null -m 10 -w '%{http_code}' https://{{env.domains.core.hail}}/
+          timeout: 15s
+          retries: 30
+          retryDelay: 10000
+        - action: verify
+          expect:
+            exitCode: 0
+            contains: '200'
+
+    - name: api-needs-a-token
+      description: The gateway rejects an API request without a token
+      steps:
+        - action: exec
+          command: curl -s -o /dev/null -m 10 -w '%{http_code}' https://{{env.domains.core.hail}}/api/query/me/trip
+          timeout: 15s
+        - action: verify
+          expect:
+            contains: '401'
+
+    - name: keycloak-admin-hidden
+      description: Keycloak serves the hail realm, but not its admin console or master realm, however the path is written
+      steps:
+        - action: exec
+          # --path-as-is keeps curl from resolving /../ itself, which would hide a gateway that does not
+          command: >-
+            curl -s --path-as-is -m 10 -w '%{url_effective} %{http_code}\n'
+            -o /dev/null https://{{env.domains.core.hail}}/auth/realms/hail/.well-known/openid-configuration
+            -o /dev/null https://{{env.domains.core.hail}}/auth/admin
+            -o /dev/null https://{{env.domains.core.hail}}/auth/admin/master/console/
+            -o /dev/null https://{{env.domains.core.hail}}/auth/realms/master/.well-known/openid-configuration
+            -o /dev/null https://{{env.domains.core.hail}}/auth/realms/hail/../master/.well-known/openid-configuration
+            -o /dev/null https://{{env.domains.core.hail}}/auth/realms/hail/%2e%2e/master/.well-known/openid-configuration
+          timeout: 65s
+        - action: verify
+          expect:
+            contains:
+              - https://{{env.domains.core.hail}}/auth/realms/hail/.well-known/openid-configuration 200
+              - https://{{env.domains.core.hail}}/auth/admin 404
+              - https://{{env.domains.core.hail}}/auth/admin/master/console/ 404
+              - https://{{env.domains.core.hail}}/auth/realms/master/.well-known/openid-configuration 404
+              - https://{{env.domains.core.hail}}/auth/realms/hail/../master/.well-known/openid-configuration 404
+              - https://{{env.domains.core.hail}}/auth/realms/hail/%2e%2e/master/.well-known/openid-configuration 404
+
+    - name: address-limited-to-the-vpn
+      description: The load balancer only admits the listed address ranges. This fails on purpose while the address is open to everyone
+      steps:
+        - action: exec
+          command: kubectl get service -n rideshare -l gateway.networking.k8s.io/gateway-name=ingress -o jsonpath='{.items[*].metadata.annotations.service\.beta\.kubernetes\.io/load-balancer-source-ranges}'
+        - action: verify
+          expect:
+            exitCode: 0
+            contains: /
+            notContains: ['0.0.0.0/0', '::/0']
+
+    - name: http-redirects-to-https
+      description: Plain HTTP on the public hostname redirects to HTTPS and keeps the path
+      steps:
+        - action: exec
+          command: curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}' http://{{env.domains.core.hail}}/ride
+          timeout: 15s
+        - action: verify
+          expect:
+            contains: '301 https://{{env.domains.core.hail}}/ride'

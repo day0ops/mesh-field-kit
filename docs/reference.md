@@ -20,18 +20,29 @@ Full reference for the `mesh` CLI, Makefile targets, built-in profiles, environm
 
 ## Installation Profiles
 
-| Profile                                        | Description                                                                                                            |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `eks-single-cluster-mesh-with-cilium`          | Single-cluster ambient mesh with Cilium CNI chaining, plus the telemetry stack                                         |
-| `eks-single-cluster-mesh-with-calico`          | Single-cluster ambient mesh with Calico CNI chaining (Tigera operator install)                                         |
-| `eks-single-cluster-mesh-with-spire`           | Single-cluster ambient mesh with SPIRE workload identity attestation                                                   |
-| `eks-single-cluster-mesh-with-crl`             | Single-cluster ambient mesh with a plugged-in CA and certificate revocation list (CRL) enforcement                     |
-| `eks-single-cluster-mesh-sidecar`              | Single-cluster classic sidecar mesh (no ambient components)                                                            |
-| `eks-multi-cluster-peering-with-istio-ingress` | Multi-cluster ambient mesh, helm-based peering, Istio's built-in ingress gateway                                       |
-| `eks-multi-cluster-peering-with-kgateway`      | Multi-cluster ambient mesh, helm-based peering, kgateway ingress, Keycloak OIDC                                        |
-| `eks-multi-cluster-nodeport-peering`           | Multi-cluster ambient mesh, helm-based peering over east-west gateway NodePorts, Istio's built-in ingress gateway      |
-| `eks-multi-cluster-auto-peering-operator`      | Multi-cluster ambient mesh installed and peered via the Solo operator, kgateway ingress                                |
-| `rosa-eks-ambient-peering`                     | Multi-cluster ambient mesh, ROSA + EKS, helm-based Solo peering, SPIRE, managed telemetry, Solo UI behind a public NLB |
+| Profile                                        | Description                                                                                                                  |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `eks-single-cluster-mesh-with-cilium`          | Single-cluster ambient mesh with Cilium CNI chaining, plus the telemetry stack                                               |
+| `eks-single-cluster-mesh-with-calico`          | Single-cluster ambient mesh with Calico CNI chaining (Tigera operator install)                                               |
+| `eks-single-cluster-mesh-with-spire`           | Single-cluster ambient mesh with SPIRE workload identity attestation                                                         |
+| `eks-single-cluster-mesh-with-crl`             | Single-cluster ambient mesh with a plugged-in CA and certificate revocation list (CRL) enforcement                           |
+| `eks-single-cluster-mesh-sidecar`              | Single-cluster classic sidecar mesh (no ambient components)                                                                  |
+| `eks-multi-cluster-peering-with-istio-ingress` | Multi-cluster ambient mesh, helm-based peering, Istio's built-in ingress gateway                                             |
+| `eks-multi-cluster-peering-with-kgateway`      | Multi-cluster ambient mesh, helm-based peering, kgateway ingress, Keycloak OIDC                                              |
+| `eks-multi-cluster-nodeport-peering`           | Multi-cluster ambient mesh, helm-based peering over east-west gateway NodePorts, Istio's built-in ingress gateway            |
+| `eks-multi-cluster-nodeport-peering-with-hail` | The NodePort peering mesh, plus kgateway, telemetry, public HTTPS addresses and mesh tracing on east for the `hail` use case |
+| `eks-multi-cluster-auto-peering-operator`      | Multi-cluster ambient mesh installed and peered via the Solo operator, kgateway ingress                                      |
+| `rosa-eks-ambient-peering`                     | Multi-cluster ambient mesh, ROSA + EKS, helm-based Solo peering, SPIRE, managed telemetry, Solo UI behind a public NLB       |
+
+### Addon options
+
+Options set under `config` on an addon in a profile:
+
+| Addon       | Option                  | Default | Effect                                                                                                                                                                                                                      |
+| ----------- | ----------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kgateway`  | `ingressUseWaypoint`    | `false` | Sends ingress traffic for Services labeled `istio.io/ingress-use-waypoint` through their waypoint. Needs kgateway 2.5 or newer                                                                                              |
+| `telemetry` | `metricsScrapeInterval` | `30s`   | How often the collector scrapes istiod, ztunnel, gateways and kgateway. Container metrics stay at `30s`                                                                                                                     |
+| `telemetry` | `tempoS3`               | unset   | `bucket`, `region` and `roleArn` of an existing S3 bucket for traces. The region has to be one Tempo 2.9 knows, which leaves out newer ones such as `ap-southeast-6`. Without it, traces stay in a MinIO inside the cluster |
 
 ## Environment Variables
 
@@ -161,7 +172,22 @@ The schedule is enabled on `eks-multi-cluster`, `eks-multi-cluster-vpc-peering` 
 - Only worker nodes stop. Control planes, NAT gateways, load balancers and VMs keep billing.
 - `nodes.desired` only sets the initial size. After changing it, re-provision and then run `wake` to resize a running cluster.
 - `wake` returns once AWS accepts the change. Run `mesh base verify` when the nodes are ready.
-- Woken nodes get new IPs. With `eks-multi-cluster-nodeport-peering`, rerun `mesh base install` to refresh the peer links, which each hold one node IP.
+- Woken nodes get new IPs. With `eks-multi-cluster-nodeport-peering` or its `-with-hail` variant, rerun `mesh base install` to refresh the peer links, which each hold one node IP.
+
+#### Workload storage
+
+This gives every EKS cluster in the profile an S3 bucket, and a role that only the named service accounts can use. The Hail profile keeps its traces there.
+
+```yaml
+settings:
+  enable_workload_storage: true
+  workload_storage_ksa_namespace: telemetry
+  workload_storage_ksa_name: [tempo]
+  workload_storage_region: ap-southeast-2 # default: the region of the clusters
+  workload_storage_force_destroy: true # let `destroy` delete a bucket that still has files
+```
+
+After provisioning, profiles can use `{{infra.clusters.<name>.workloadStorage.bucket}}`, `.region` and `.roleArn`.
 
 ### Use cases — Manage use cases
 
@@ -173,6 +199,41 @@ mesh usecase test   [-n|--name <name>]
 ```
 
 `-c` / `--current` on `clean`: remove the use case tracked as currently deployed (ConfigMap `mesh-feature-catalog-current-usecase`). Omit `--name` when using this flag.
+
+#### Hail
+
+`single-cluster/ride-hailing/hail` installs [Hail](https://github.com/day0ops/hail), a ride-hailing demo with canary, retry, egress and zero-trust scenarios, on the `east` cluster of `eks-multi-cluster-vpc-peering`. Install the mesh with the `eks-multi-cluster-nodeport-peering-with-hail` profile first. Its egress scenario also needs NetworkPolicy enforcement turned on in the cluster's network plugin.
+
+The address is `domains.core.hail` in the environment, and only `security.vpnSourceRanges` can reach it. To let audience phones in, set `loadBalancer.sourceRanges` in the use case to `['0.0.0.0/0']` and deploy it again. The address is then public, so set it back and deploy again right after the event. Until you do, the use case test `address-limited-to-the-vpn` fails, which also makes the deploy command end with an error after Hail is installed.
+
+If the deploy times out with "Certificate/rideshare/ingress not ready", see why with `kubectl -n rideshare describe certificate ingress`. After an error from the certificate authority, cert-manager waits an hour before it tries again. To retry now, run [`cmctl`](https://cert-manager.io/docs/reference/cmctl/) `renew ingress -n rideshare` against the `east` cluster, then deploy again.
+
+#### `helm-release` feature
+
+Installs a published Helm chart as a use case step. It targets the clusters named on the step and never the current kube context, so `clusters` is required.
+
+```yaml
+- name: helm-release
+  clusters:
+    - name: east
+  config:
+    releaseName: my-app # required
+    chart: oci://registry.example.com/charts/my-app # required
+    version: 1.2.3 # required
+    namespace: my-app # required
+    adoptNamespace: true # the chart itself contains this namespace
+    timeout: 10m
+    values: {}
+    waitForGateways: [ingress]
+    loadBalancer:
+      valuesPath: gateway.service.annotations
+      sourceRanges: '{{env.security.vpnSourceRanges}}'
+```
+
+- `waitForGateways` waits until each Gateway is Programmed and every listener has `ResolvedRefs=True`, so an HTTPS listener without its certificate fails the step.
+- `loadBalancer` adds the AWS Load Balancer Controller annotations at `valuesPath`. An empty `sourceRanges` is an error. Use `0.0.0.0/0` to open the address to everyone on purpose.
+- Deploying again upgrades the release. It also recovers one that an interrupted run left pending or half uninstalled, and keeps the data of a pending one. Don't deploy the same release from two terminals at once.
+- Cleanup removes the release and every namespace it owns, including their volumes, and waits until the load balancers of `waitForGateways` are gone.
 
 ### Applications — Manage applications
 

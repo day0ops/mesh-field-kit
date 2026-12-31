@@ -1,0 +1,8 @@
+# For telemetry pods that can run on one node only: one per node, or tied to a
+# disk in one zone. On a full node they replace a pod that can run elsewhere.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: telemetry-pinned
+value: 1000
+description: Telemetry pods that cannot move to another node

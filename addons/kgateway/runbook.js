@@ -39,6 +39,7 @@ function settings(addonCfg) {
     mainRelease: enterprise ? 'enterprise-kgateway' : 'kgateway',
     gatewayClass: enterprise ? ENTERPRISE_GATEWAY_CLASS : OSS_GATEWAY_CLASS,
     ambientEnabled: s.ambientEnabled === true,
+    ingressUseWaypoint: s.ingressUseWaypoint === true,
     gateway,
     gatewayParametersName: gateway ? `${gateway.name}-params` : null,
     telemetryGatewayName: s.telemetryGatewayName || gateway?.name || null,
@@ -247,6 +248,9 @@ kubectl --context=${ctx} label namespace ${ns} istio.io/dataplane-mode=ambient -
   }
   if (s.ambientEnabled) {
     mainArgs.push('  --set controller.extraEnv.KGW_ENABLE_ISTIO_INTEGRATION=true');
+  }
+  if (s.ingressUseWaypoint) {
+    mainArgs.push('  --set waypoint.enabled=true');
   }
   const mainHelm = `helm upgrade -i ${s.mainRelease} ${s.registry}/${s.mainRelease} \\\n${mainArgs
     .map(a => `${a} \\`)

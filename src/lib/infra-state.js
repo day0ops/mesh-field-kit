@@ -281,6 +281,9 @@ export class InfraStateManager {
       if (cluster.iam) {
         entry.iam = cluster.iam;
       }
+      if (cluster.workloadStorage) {
+        entry.workloadStorage = cluster.workloadStorage;
+      }
       return entry;
     });
 

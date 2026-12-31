@@ -10,11 +10,13 @@ import { readFile, readdir, writeFile, unlink } from 'fs/promises';
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { resolveChartVersions } from './versions.js';
+import { tempoS3Settings } from './tempo-s3.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const CONFIG_DIR = join(__dirname, 'config');
 const DASHBOARDS_DIR = join(__dirname, 'dashboards');
+const PRIORITY_CLASS = 'telemetry-pinned';
 
 // Helm chart repo
 const OTEL_HELM_REPO = 'https://open-telemetry.github.io/opentelemetry-helm-charts';
@@ -173,7 +175,13 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   enableLogs: boolean,          // Default: true  — install Loki + Alloy
  *   enableTraces: boolean,        // Default: true  — install Tempo
  *   enableMetrics: boolean,       // Default: true  — install Prometheus scrape configs
+ *   metricsScrapeInterval: string, // Default: '30s'. For istiod, ztunnel, gateways and kgateway
  *   retention: string,            // Default: '120h' — metrics/logs/traces retention
+ *   tempoS3: {                    // Optional: keep traces in this S3 bucket instead of the in-cluster MinIO
+ *     bucket: string,             // Existing bucket. Its lifecycle is not managed here
+ *     region: string,             // Region of the bucket. Tempo 2.9 fails on ones it does not know, e.g. ap-southeast-6
+ *     roleArn: string,            // IAM role for the `tempo` service account (IRSA)
+ *   },
  *   grafanaServiceType: string,   // Default: 'ClusterIP'
  *   nodeSelector: object,         // Default: {}
  *   grafanaHostname: string,      // Optional: external-dns hostname for Grafana
@@ -190,6 +198,7 @@ export async function waitForCaBundleConfigMap(cmName, namespace, ctxArgs, timeo
  *   chartVersions: { alloy: string, otel: string },
  *   namespace: string,                   // Default: 'telemetry'
  *   otelGatewayEndpoint: string,         // Required: east OTel gateway gRPC endpoint (e.g. opentelemetry-collector-gateway.telemetry.mesh.internal:4317)
+ *   metricsScrapeInterval: string,       // Default: '30s'. As in full mode
  *   lokiPushUrl: string,                 // Required: east Loki push URL for Alloy (e.g. http://loki.telemetry.mesh.internal:3100/loki/api/v1/push)
  * }
  *
@@ -214,6 +223,7 @@ export class TelemetryFeature extends AddonFeature {
     this.clusterName = config.clusterName || '';
     this.openshift = config.platform === 'openshift';
     this.prometheusMode = config.prometheusMode || 'embedded';
+    this.metricsScrapeInterval = config.metricsScrapeInterval || '30s';
 
     if (this.mode === 'agent') {
       this.otelGatewayEndpoint = config.otelGatewayEndpoint || null;
@@ -223,6 +233,7 @@ export class TelemetryFeature extends AddonFeature {
       this.enableTraces = config.enableTraces !== false;
       this.enableMetrics = config.enableMetrics !== false;
       this.retention = config.retention || '120h';
+      this.tempoS3 = config.tempoS3 || null;
       this.grafanaServiceType = config.grafanaServiceType || 'ClusterIP';
       this.nodeSelector = config.nodeSelector || {};
       this.sourceRanges = config.sourceRanges || null;
@@ -250,6 +261,15 @@ export class TelemetryFeature extends AddonFeature {
         throw new Error(`telemetry agent mode requires: ${missing.join(', ')}`);
       }
       return true;
+    }
+    if (this.tempoS3) {
+      // A leftover {{...}} means the infra has no workload storage
+      const missing = ['bucket', 'region', 'roleArn'].filter(
+        f => !this.tempoS3[f] || this.tempoS3[f].includes('{{')
+      );
+      if (missing.length) {
+        throw new Error(`telemetry tempoS3 requires: ${missing.join(', ')}`);
+      }
     }
     if (!['embedded', 'managed'].includes(this.prometheusMode)) {
       throw new Error(
@@ -466,6 +486,7 @@ export class TelemetryFeature extends AddonFeature {
       { quiet: true }
     );
     this.log(`Namespace '${this.namespace}' ready`, 'info');
+    await this.applyMultiDocYamlFile('priority-class.yaml', this.kubeContext);
 
     if (this.prometheusMode === 'managed') {
       await this.#enableUserWorkloadMonitoring();
@@ -532,6 +553,7 @@ export class TelemetryFeature extends AddonFeature {
       '{{TELEMETRY_NAMESPACE}}': this.namespace,
       '{{SOLO_UI_NAMESPACE}}': this.soloUiNamespace,
       '{{CLUSTER_NAME}}': this.clusterName,
+      '{{METRICS_SCRAPE_INTERVAL}}': this.metricsScrapeInterval,
     };
     const fill = tmpl =>
       Object.entries(replacements).reduce((s, [k, v]) => s.replaceAll(k, v), tmpl);
@@ -684,12 +706,14 @@ export class TelemetryFeature extends AddonFeature {
       { quiet: true }
     );
     this.log(`Namespace '${this.namespace}' ready`, 'info');
+    await this.applyMultiDocYamlFile('priority-class.yaml', this.kubeContext);
 
     const helmCtxArgs = this.kubeContext ? ['--kube-context', this.kubeContext] : [];
     const replacements = {
       '{{OTEL_GATEWAY_ENDPOINT}}': this.otelGatewayEndpoint,
       '{{LOKI_PUSH_URL}}': this.lokiPushUrl,
       '{{CLUSTER_NAME}}': this.clusterName,
+      '{{METRICS_SCRAPE_INTERVAL}}': this.metricsScrapeInterval,
     };
     const fill = tmpl =>
       Object.entries(replacements).reduce((s, [k, v]) => s.replaceAll(k, v), tmpl);
@@ -827,7 +851,8 @@ export class TelemetryFeature extends AddonFeature {
       '-f',
       join(CONFIG_DIR, 'tempo-values.yaml'),
       '--create-namespace',
-      '--wait',
+      '--set',
+      `compactor.config.compaction.block_retention=${this.retention}`,
       ...(this.tempoHostname
         ? [
             '--set',
@@ -856,13 +881,36 @@ export class TelemetryFeature extends AddonFeature {
             `metricsGenerator.persistence.size=${this.storageSize}`,
           ]
         : []),
+      ...(this.storageClass && !this.tempoS3
+        ? [
+            '--set',
+            `minio.persistence.storageClass=${this.storageClass}`,
+            '--set',
+            `minio.persistence.size=${this.storageSize}`,
+          ]
+        : []),
+      ...(this.tempoS3 ? tempoS3Settings(this.tempoS3).flatMap(setting => ['--set', setting]) : []),
       ...(this.kubeContext ? ['--kube-context', this.kubeContext] : []),
     ];
     await KubernetesHelper.helm(helmArgs, { spinner: this.spinner });
     await KubernetesHelper.assertHelmDeployed('tempo', this.namespace, this.kubeContext);
 
-    await this.waitForDeployment('tempo-distributor', 120);
-    await this.waitForDeployment('tempo-query-frontend', 120);
+    // Not helm --wait: the chart creates the MinIO bucket in a hook that runs
+    // after the wait, and Tempo cannot become ready without it.
+    await KubernetesHelper.kubectl(
+      [
+        ...(this.kubeContext ? [`--context=${this.kubeContext}`] : []),
+        'rollout',
+        'status',
+        'deployment,statefulset',
+        '-l',
+        'app.kubernetes.io/instance=tempo',
+        '-n',
+        this.namespace,
+        '--timeout=300s',
+      ],
+      { spinner: this.spinner }
+    );
     this.log('Tempo installed', 'info');
   }
 
@@ -1531,6 +1579,13 @@ export class TelemetryFeature extends AddonFeature {
       this.namespace,
       '--ignore-not-found=true',
     ]);
+    await KubernetesHelper.kubectl([
+      ...ctxArgs,
+      'delete',
+      'priorityclass',
+      PRIORITY_CLASS,
+      '--ignore-not-found=true',
+    ]);
 
     this.log('Telemetry stack cleaned up', 'success');
   }
@@ -1563,6 +1618,13 @@ export class TelemetryFeature extends AddonFeature {
       this.namespace,
       '--ignore-not-found=true',
     ]);
+    await KubernetesHelper.kubectl([
+      ...ctxArgs,
+      'delete',
+      'priorityclass',
+      PRIORITY_CLASS,
+      '--ignore-not-found=true',
+    ]);
 
     this.log('Telemetry agent cleaned up', 'success');
   }
@@ -1587,8 +1649,8 @@ export class TelemetryFeature extends AddonFeature {
       await KubernetesHelper.kubectl(
         [
           ...ctxArgs,
-          'wait',
-          '--for=condition=ready',
+          'rollout',
+          'status',
           `statefulset/${name}`,
           '-n',
           this.namespace,

@@ -339,3 +339,50 @@ test('writeTerraformVars emits enable_vpc_peering only when set', () => {
   expect(written({ enable_vpc_peering: true })).toContain('enable_vpc_peering = true');
   expect(written({})).not.toContain('enable_vpc_peering');
 });
+
+const storageSettings = {
+  enable_workload_storage: true,
+  workload_storage_ksa_namespace: 'telemetry',
+  workload_storage_ksa_name: ['tempo'],
+  workload_storage_region: 'ap-southeast-2',
+};
+
+test('writeTerraformVars emits the workload storage settings only when enabled', () => {
+  const written = overrides => {
+    const clusters = multiClusterList().map(c => ({
+      ...c,
+      provisioner: { ...c.provisioner, ...overrides },
+    }));
+    const runner = makeRunner({ clusters });
+    runner.ensureDirectories();
+    runner.writeTerraformVars(runner.resolveConfiguration());
+    return readFileSync(runner.varFile, 'utf8');
+  };
+  const vars = written(storageSettings);
+  expect(vars).toContain('enable_workload_storage = true');
+  expect(vars).toContain('workload_storage_ksa_name = ["tempo"]');
+  expect(vars).toContain('workload_storage_region = "ap-southeast-2"');
+  expect(written({ ...storageSettings, enable_workload_storage: false })).not.toContain(
+    'workload_storage'
+  );
+  expect(() => written({ enable_workload_storage: true })).toThrow(
+    'enable_workload_storage requires: workload_storage_ksa_namespace, workload_storage_ksa_name'
+  );
+});
+
+test('extractWorkloadStorage returns the bucket, region and role of one cluster', async () => {
+  const outputs = {
+    eks_workload_storage_bucket: ['s3://east-workload-storage', null],
+    eks_workload_storage_bucket_region: ['ap-southeast-2', null],
+    eks_workload_storage_identity_annotation_value: ['arn:aws:iam::111111111111:role/east', null],
+  };
+  const terraform = { getOutput: async (_stateFile, key) => outputs[key] ?? null };
+  const runner = makeRunner();
+  expect(await runner.extractWorkloadStorage(terraform, 'eks', 0)).toEqual({
+    bucket: 'east-workload-storage',
+    region: 'ap-southeast-2',
+    roleArn: 'arn:aws:iam::111111111111:role/east',
+  });
+  expect(await runner.extractWorkloadStorage(terraform, 'eks', 1)).toBeNull();
+  expect(await runner.extractWorkloadStorage({ getOutput: async () => null }, 'eks', 0)).toBeNull();
+});

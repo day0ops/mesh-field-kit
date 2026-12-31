@@ -108,6 +108,7 @@ alloy:
 
 controller:
   type: daemonset
+  priorityClassName: telemetry-pinned
 
 serviceAccount:
   create: true

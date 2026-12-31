@@ -1,9 +1,24 @@
 # Helm values for Grafana Tempo Distributed
 # https://github.com/grafana/helm-charts/tree/main/charts/tempo-distributed
 
-# Disable minio — use local storage for demo simplicity
+# Object storage every Tempo pod can read. With local storage the querier
+# cannot see a trace once the ingester has flushed it, after about 30 minutes.
 minio:
-  enabled: false
+  enabled: true
+  priorityClassName: telemetry-pinned
+  # The chart's own MinIO images can no longer be pulled. These are the ones
+  # the Loki chart uses.
+  image:
+    repository: docker.io/pgsty/minio
+    tag: RELEASE.2026-03-14T12-00-00Z
+  mcImage:
+    repository: docker.io/pgsty/mc
+    tag: RELEASE.2026-03-13T08-57-32Z
+  # Tempo uses the root user. The chart's job for extra users fails with these images.
+  users: []
+  # The default name is taken by Loki's MinIO in the same namespace
+  serviceAccount:
+    name: tempo-minio
 
 # Enable OTLP receivers for traces
 traces:
@@ -23,6 +38,7 @@ traces:
 # Minimal replica config for demo environments (single-node/small clusters)
 ingester:
   replicas: 1
+  priorityClassName: telemetry-pinned
   persistence:
     enabled: true
   config:
@@ -59,4 +75,11 @@ metricsGenerator:
 
 storage:
   trace:
-    backend: local
+    backend: s3
+    s3:
+      bucket: tempo-traces
+      endpoint: tempo-minio:9000
+      # The chart's MinIO defaults (minio.rootUser and minio.rootPassword)
+      access_key: grafana-tempo
+      secret_key: supersecret
+      insecure: true

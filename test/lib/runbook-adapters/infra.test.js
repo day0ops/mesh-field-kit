@@ -90,3 +90,18 @@ test('InfraAdapter emits the node sleep schedule and on-demand commands for ever
 test('InfraAdapter omits node sleep when nodes.min does not allow it', () => {
   expect(new InfraAdapter().generate(0, mockSelection)).not.toContain('eks-node-sleep');
 });
+
+test('InfraAdapter emits the workload storage settings', () => {
+  const settings = {
+    enable_workload_storage: true,
+    workload_storage_ksa_namespace: 'telemetry',
+    workload_storage_ksa_name: ['tempo'],
+  };
+  const { infraProfile } = mockSelection;
+  const md = new InfraAdapter().generate(0, {
+    ...mockSelection,
+    infraProfile: { ...infraProfile, spec: { ...infraProfile.spec, settings } },
+  });
+  expect(md).toContain('enable_workload_storage = true');
+  expect(md).toContain('workload_storage_ksa_name = ["tempo"]');
+});

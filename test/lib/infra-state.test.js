@@ -81,6 +81,16 @@ test('setProvisioned stores iam block per cluster', async () => {
   );
 });
 
+test('setProvisioned stores the workload storage per cluster', async () => {
+  const workloadStorage = { bucket: 'east-storage', region: 'ap-southeast-2', roleArn: 'arn:east' };
+  const state = await InfraStateManager.setProvisioned(TEST_INFRA_NAME, 'eks', [
+    { name: 'east', context: 'east', provisioned: true, workloadStorage },
+    { name: 'west', context: 'west', provisioned: true },
+  ]);
+  expect(state.status.clusters[0].workloadStorage).toEqual(workloadStorage);
+  expect(state.status.clusters[1]).not.toHaveProperty('workloadStorage');
+});
+
 test('setProvisioned without iam block does not store undefined', async () => {
   const clusters = [
     {

@@ -36,6 +36,7 @@ prometheus:
   service:
     type: ClusterIP
   prometheusSpec:
+    priorityClassName: telemetry-pinned
     ruleSelectorNilUsesHelmValues: false
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
