@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
-import { join, basename, relative, dirname } from 'path';
+import { join, basename, relative, resolve, dirname, isAbsolute } from 'path';
 import { fileURLToPath } from 'url';
 import yaml from 'js-yaml';
 import { Prompts, waitForKey } from './prompts.js';
@@ -237,7 +237,31 @@ export class UseCaseManager {
   }
 
   /**
-   * Get the currently deployed use case.
+   * What the tracking ConfigMap records for a use case file: its path below USECASES_DIR, so
+   * that every checkout of the repo recognizes it. A file from elsewhere keeps its full path.
+   * @param {string} filePath
+   * @returns {string}
+   */
+  static toTrackedPath(filePath) {
+    const path = relative(this.USECASES_DIR, resolve(filePath));
+    return path.startsWith('..') ? resolve(filePath) : path;
+  }
+
+  /**
+   * The file a tracking record refers to, in this checkout where it has one. Older versions
+   * recorded the full path, possibly in a checkout that no longer exists.
+   * @param {string} tracked
+   * @returns {string}
+   */
+  static fromTrackedPath(tracked) {
+    if (!isAbsolute(tracked)) return join(this.USECASES_DIR, tracked);
+    const [, path] = tracked.split('/config/usecases/');
+    const local = path && join(this.USECASES_DIR, path);
+    return local && existsSync(local) ? local : tracked;
+  }
+
+  /**
+   * Get the file of the currently deployed use case.
    * Checks every provisioned infra profile's cluster contexts explicitly (see
    * resolveTrackingConfigMapContexts), falling back to the ambient kubectl context only
    * when no infra state exists at all (e.g. a cluster installed via a raw --context flag).
@@ -277,7 +301,7 @@ export class UseCaseManager {
         if (result.exitCode === 0) {
           anyReachable = true;
           const usecase = result.stdout.trim();
-          if (usecase) return usecase;
+          if (usecase) return this.fromTrackedPath(usecase);
         }
       }
 
@@ -299,7 +323,7 @@ export class UseCaseManager {
   /**
    * Set the currently deployed use case
    */
-  static async setCurrentUseCase(name) {
+  static async setCurrentUseCase(filePath) {
     const configMap = {
       apiVersion: 'v1',
       kind: 'ConfigMap',
@@ -312,7 +336,7 @@ export class UseCaseManager {
         },
       },
       data: {
-        usecase: name,
+        usecase: this.toTrackedPath(filePath),
       },
     };
 
@@ -595,7 +619,7 @@ export class UseCaseManager {
     try {
       let filePath;
       if (name.endsWith('.yaml')) {
-        filePath = name;
+        filePath = resolve(name);
       } else {
         const usecase = await this.get(name);
         filePath = usecase.file;
@@ -791,7 +815,7 @@ export class UseCaseManager {
     try {
       let filePath;
       if (name.endsWith('.yaml')) {
-        filePath = name;
+        filePath = resolve(name);
       } else {
         const usecase = await this.get(name);
         filePath = usecase.file;
